@@ -1,0 +1,22 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Permissões da janela principal: ler .md da home, escrever só em .mochi/ e ~/.config/mochi/",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "dialog:default",
+    "opener:default",
+    { "identifier": "opener:allow-open-path", "allow": [{ "path": "$HOME/**" }] },
+    "fs:default",
+    { "identifier": "fs:allow-read-text-file", "allow": [{ "path": "$HOME/**" }] },
+    { "identifier": "fs:allow-read-dir", "allow": [{ "path": "$HOME/**" }] },
+    { "identifier": "fs:allow-exists", "allow": [{ "path": "$HOME/**" }] },
+    { "identifier": "fs:allow-stat", "allow": [{ "path": "$HOME/**" }] },
+    { "identifier": "fs:allow-watch", "allow": [{ "path": "$HOME/**" }] },
+    "fs:allow-unwatch",
+    { "identifier": "fs:allow-write-text-file", "allow": [{ "path": "$HOME/**/.mochi/**" }, { "path": "$HOME/.config/mochi/**" }] },
+    { "identifier": "fs:allow-mkdir", "allow": [{ "path": "$HOME/**/.mochi" }, { "path": "$HOME/.config/mochi" }, { "path": "$HOME/.config/mochi/**" }] },
+    { "identifier": "fs:allow-rename", "allow": [{ "path": "$HOME/**/.mochi/**" }, { "path": "$HOME/.config/mochi/**" }] }
+  ]
+}

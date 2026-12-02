@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Mochi</title>
+    <script>
+      // Tema da última abertura (cópia em src/app/tema.ts), pra não piscar o claro antes de a config carregar.
+      try {
+        var tema = localStorage.getItem("mochi:tema");
+        if (tema === "sepia" || tema === "escuro" || tema === "claro") document.documentElement.dataset.tema = tema;
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

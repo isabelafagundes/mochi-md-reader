@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Mochi · esboço</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Instrument+Sans:wght@400;500;600&family=Nunito:ital,wght@0,400;0,500;0,700;0,800;0,900;1,400&family=Literata:ital,wght@0,400;0,700;1,400&family=Atkinson+Hyperlegible:wght@400;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  html, body, #root { margin: 0; padding: 0; width: 100%; height: 100%; }
+  button { font-family: inherit; }
+</style>
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" crossorigin="anonymous"></script>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel" src="design-canvas.jsx"></script>
+<script type="text/babel" src="shared.jsx"></script>
+<script type="text/babel" src="biblioteca.jsx"></script>
+<script type="text/babel" src="leitura.jsx"></script>
+<script type="text/babel" src="v2-shared.jsx"></script>
+<script type="text/babel" src="v2-a.jsx"></script>
+<script type="text/babel" src="v2-b.jsx"></script>
+<script type="text/babel" src="v2-c.jsx"></script>
+
+<script type="text/babel" data-presets="react">
+  function App() {
+    return (
+      <DesignCanvas>
+        <DCSection id="var-a" title="A · Leitor limpo" subtitle="Refs 1 e 2: texto ocupa a tela, controles em pílulas pretas embaixo">
+          <DCArtboard id="a-lendo" label="A1 · Lendo" width={1280} height={800}><A_Leitura /></DCArtboard>
+          <DCArtboard id="a-selecao" label="A2 · Selecionou texto" width={1280} height={800}><A_Leitura modo="selecao" /></DCArtboard>
+          <DCArtboard id="a-ajustes" label="A3 · Ajustes" width={1280} height={800}><A_Leitura modo="ajustes" /></DCArtboard>
+          <DCArtboard id="a-grifos" label="A4 · Aba Grifos" width={1280} height={800}><A_Leitura modo="grifos" /></DCArtboard>
+        </DCSection>
+        <DCSection id="var-b" title="B · Pastas" subtitle="Ref 3: navegação, conteúdo e painel de informações">
+          <DCArtboard id="b-biblioteca" label="B1 · Biblioteca" width={1280} height={800}><B_Biblioteca /></DCArtboard>
+          <DCArtboard id="b-leitura" label="B2 · Lendo e grifando" width={1280} height={800}><B_Leitura /></DCArtboard>
+        </DCSection>
+        <DCSection id="var-c" title="C · Pastel" subtitle="Ref 4: cartão branco grande, filtros em pílula, grifos como blocos de agenda">
+          <DCArtboard id="c-leitura" label="C1 · Lendo" width={1280} height={800}><C_Leitura /></DCArtboard>
+          <DCArtboard id="c-biblioteca" label="C2 · Biblioteca" width={1280} height={800}><C_Biblioteca /></DCArtboard>
+        </DCSection>
+        <DCSection id="inicio" title="Anterior · Entrada" subtitle="Versão papelaria sóbria">
+          <DCArtboard id="boas-vindas" label="1 · Primeira abertura" width={1280} height={800}>
+            <BoasVindas />
+          </DCArtboard>
+          <DCArtboard id="biblioteca" label="2 · Biblioteca" width={1280} height={800}>
+            <Biblioteca />
+          </DCArtboard>
+          <DCArtboard id="filtro-tag" label="3 · Filtrando por #doce" width={1280} height={800}>
+            <Biblioteca tagAtiva="doce" />
+          </DCArtboard>
+        </DCSection>
+        <DCSection id="leitura" title="Anterior · Leitura" subtitle="Versão papelaria sóbria">
+          <DCArtboard id="lendo" label="4 · Lendo" width={1280} height={800}>
+            <Leitura />
+          </DCArtboard>
+          <DCArtboard id="grifando" label="5 · Selecionou texto" width={1280} height={800}>
+            <Leitura popup="grifo" />
+          </DCArtboard>
+          <DCArtboard id="ajustes" label="6 · Ajustes (Aa)" width={1280} height={800}>
+            <Leitura popup="ajustes" />
+          </DCArtboard>
+          <DCArtboard id="orfao" label="7 · Grifo órfão" width={1280} height={800}>
+            <Leitura orfao />
+          </DCArtboard>
+        </DCSection>
+        <DCSection id="temas" title="Anterior · Temas" subtitle="Versão papelaria sóbria">
+          <DCArtboard id="sepia" label="8 · Sépia + Nunito" width={1280} height={800}>
+            <Leitura tema="sepia" fonte="nunito" />
+          </DCArtboard>
+          <DCArtboard id="escuro" label="9 · Escuro" width={1280} height={800}>
+            <Leitura tema="escuro" />
+          </DCArtboard>
+        </DCSection>
+      </DesignCanvas>
+    );
+  }
+  ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>

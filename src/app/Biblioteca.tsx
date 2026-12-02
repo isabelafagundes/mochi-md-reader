@@ -1,0 +1,767 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { ChevronRight, FileText, Library, Plus, Search, X } from "lucide-react";
+import type { Cor } from "../nucleo/cores";
+import {
+  contarLidos,
+  corPredominante,
+  filtrarPorTag,
+  ordenarParaContinuar,
+  plural,
+  resumirPasta,
+  type ResultadoDoFiltro,
+  type ResumoArquivo,
+  type ResumoPasta,
+} from "../nucleo/biblioteca";
+import { buscarNaBiblioteca, partesDestacadas, recortarEmVolta, ROTULO_DO_MOTIVO, type Motivo, type ResultadoDaBusca } from "../nucleo/busca";
+import {
+  acharNo,
+  ancestrais,
+  arquivosAbaixo,
+  arquivosAvulsos,
+  arquivosDiretos,
+  continuarLendo,
+  filtrarArquivos,
+  localDoArquivo,
+  montarArvore,
+  nivelAcima,
+  nomeDaRaiz,
+  ordenarArquivos,
+  subpastaDoArquivo,
+  tagsPorUso,
+  filtrarTags,
+  trilha,
+  type VistaDaBiblioteca,
+} from "../nucleo/navegacao";
+import { nomeDe, pastaDe } from "../nucleo/caminhos";
+import { estaLido } from "../nucleo/config";
+import { corDaTag } from "../nucleo/tags";
+import { progressoDoGuia } from "../nucleo/boasVindas";
+import { ArvoreDePastas } from "./ArvoreDePastas";
+import { copiarTexto } from "./copiar";
+import { MenuDaPasta, type MenuAberto } from "./MenuDaPasta";
+import { PainelDoLugar } from "./PainelDoLugar";
+import { SemPastas } from "./SemPastas";
+import { BarraDeFiltros, SeletorDeOrdem, TabelaDeArquivos } from "./TabelaDeArquivos";
+import type { EstadoBiblioteca } from "./useBiblioteca";
+
+interface Props {
+  estado: EstadoBiblioteca;
+  /** Onde a biblioteca está e os filtros da tabela. Fica no App pra sobreviver à leitura. */
+  vista: VistaDaBiblioteca;
+  aoMudarVista: (mudar: (v: VistaDaBiblioteca) => VistaDaBiblioteca) => void;
+  aoAbrir: (caminho: string) => void;
+  /** Abre o guia de boas-vindas, recriando o arquivo se ele tiver sido apagado. */
+  aoAbrirGuia: () => void;
+  /** Abre o diálogo pra escolher um `.md` de qualquer lugar, fora das pastas. */
+  aoAbrirArquivo: () => void;
+  aoAdicionarPasta: () => Promise<string | null>;
+  aoRemoverPasta: (pasta: string) => void;
+  aoMudarCorDaPasta: (pasta: string, cor: Cor | null) => void;
+  aoMudarApelidoDaPasta: (pasta: string, apelido: string) => void;
+  /** Abre a pasta no gerenciador de arquivos do sistema. */
+  aoMostrarNoSistema: (pasta: string) => void;
+}
+
+export function Biblioteca({
+  estado,
+  vista,
+  aoMudarVista,
+  aoAbrir,
+  aoAbrirGuia,
+  aoAbrirArquivo,
+  aoAdicionarPasta,
+  aoRemoverPasta,
+  aoMudarCorDaPasta,
+  aoMudarApelidoDaPasta,
+  aoMostrarNoSistema,
+}: Props) {
+  const [menu, setMenu] = useState<MenuAberto | null>(null);
+  const fecharMenu = useCallback(() => setMenu(null), []);
+  const abrirMenu = useCallback((pasta: string, x: number, y: number) => setMenu({ pasta, x, y }), []);
+  const [consulta, setConsulta] = useState("");
+  const [filtroTags, setFiltroTags] = useState("");
+  const [buscaEmFoco, setBuscaEmFoco] = useState(false);
+  const campoBusca = useRef<HTMLInputElement>(null);
+  const centro = useRef<HTMLElement>(null);
+
+  const pronto = estado.tipo === "pronto" ? estado : null;
+  const pastas = useMemo(() => pronto?.config.pastas ?? [], [pronto]);
+  const arquivos = useMemo(() => pronto?.arquivos ?? [], [pronto]);
+  const leitura = useMemo(() => pronto?.config.leitura ?? {}, [pronto]);
+  const cores = useMemo(() => pronto?.config.coresDasPastas ?? {}, [pronto]);
+  const apelidos = useMemo(() => pronto?.config.apelidosDasPastas ?? {}, [pronto]);
+
+  const arvore = useMemo(() => montarArvore(pastas, arquivos, apelidos), [pastas, arquivos, apelidos]);
+  // Pasta removida ou que deixou de ter Markdown: volta pra raiz.
+  const no = vista.lugar ? acharNo(arvore, vista.lugar) : null;
+  const lugar = no?.caminho ?? null;
+  const ehPastaDaBiblioteca = lugar !== null && pastas.includes(lugar);
+
+  const mudar = useCallback((m: Partial<VistaDaBiblioteca>) => aoMudarVista((v) => ({ ...v, ...m })), [aoMudarVista]);
+  const ir = useCallback((caminho: string | null) => mudar({ lugar: caminho }), [mudar]);
+
+  // A árvore abre os ancestrais do lugar; o resto abre e fecha à mão.
+  const [abertos, setAbertos] = useState(() => new Set(ancestrais(lugar, pastas)));
+  useEffect(() => {
+    const precisa = ancestrais(lugar, pastas);
+    setAbertos((a) => (precisa.every((c) => a.has(c)) ? a : new Set([...a, ...precisa])));
+    centro.current?.scrollTo({ top: 0 });
+  }, [lugar, pastas]);
+  const alternar = useCallback((caminho: string) => {
+    setAbertos((a) => {
+      const novo = new Set(a);
+      if (novo.has(caminho)) novo.delete(caminho);
+      else novo.add(caminho);
+      return novo;
+    });
+  }, []);
+
+  const doLugar = useMemo(() => (lugar ? arquivosAbaixo(arquivos, lugar) : arquivos), [arquivos, lugar]);
+  const tags = useMemo(() => tagsPorUso(doLugar), [doLugar]);
+  const tagAtual = vista.tag && tags.some((t) => t.nome === vista.tag) ? vista.tag : null;
+  const tagsNaLateral = filtrarTags(tags, filtroTags);
+  const aba = vista.abaLateral;
+
+  // Na raiz, a lista filtrada fica embaixo dos cartões das pastas. Quem liga o filtro pelo painel
+  // da direita não via mudança nenhuma no meio, então a lista rola até ficar à vista.
+  const secaoDeArquivos = useRef<HTMLElement>(null);
+  const rolarAteArquivos = useRef(false);
+  useEffect(() => {
+    if (!rolarAteArquivos.current || !tagAtual) return;
+    rolarAteArquivos.current = false;
+    const secao = secaoDeArquivos.current;
+    if (!secao || secao.getBoundingClientRect().top < window.innerHeight - 120) return;
+    const semMovimento = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    secao.scrollIntoView({ block: "start", behavior: semMovimento ? "auto" : "smooth" });
+  }, [tagAtual]);
+  const escolherTagNoPainel = (tag: string | null) => {
+    rolarAteArquivos.current = tag !== null;
+    mudar({ tag });
+  };
+
+  const resumo: ResumoPasta = useMemo(() => resumirPasta(lugar ?? "/", doLugar), [lugar, doLugar]);
+  const subpastas = useMemo(
+    () => (lugar ? (no?.filhos ?? []).map((f) => resumirPasta(f.caminho, arquivos)) : pastas.map((p) => resumirPasta(p, arquivos))),
+    [lugar, no, pastas, arquivos],
+  );
+
+  // Tabela: arquivos do nível (ou de tudo abaixo), filtros, ordem e por fim a tag.
+  const filtros = { comGrifos: vista.comGrifos, leitura: vista.leitura };
+  const prepararLinhas = (base: ResumoArquivo[]): ResultadoDoFiltro[] => {
+    const ordenados = ordenarArquivos(filtrarArquivos(base, filtros, leitura), vista.ordem, leitura);
+    return tagAtual
+      ? filtrarPorTag(ordenados, tagAtual)
+      : ordenados.map((arquivo) => ({
+          arquivo,
+          noDocumento: false,
+          emGrifos: 0,
+        }));
+  };
+  const linhas = lugar
+    ? prepararLinhas(vista.incluirSubpastas ? doLugar : arquivosDiretos(arquivos, lugar))
+    : tagAtual
+      ? prepararLinhas(arquivos)
+      : [];
+  // Sem "Incluir subpastas", quantos arquivos apareceriam com ele ligado: o vazio oferece o atalho.
+  const comSubpastas = lugar && !vista.incluirSubpastas && linhas.length === 0 ? prepararLinhas(doLugar).length : 0;
+  // Dentro de uma pasta, as subpastas viram linhas no topo da tabela (somem quando ela já mostra tudo abaixo).
+  const pastasNaTabela = lugar && !vista.incluirSubpastas ? subpastas : [];
+  const recentes = useMemo(() => continuarLendo(arquivos, leitura), [arquivos, leitura]);
+  const avulsos = useMemo(() => arquivosAvulsos(leitura, pastas), [leitura, pastas]);
+
+  // A busca é sempre na biblioteca toda (com o filtro de tag, se houver), na ordem de "Continuar lendo".
+  const buscando = consulta.trim() !== "";
+  const resultados = useMemo(() => {
+    if (!buscando) return [];
+    const ordenados = ordenarParaContinuar(arquivos, leitura);
+    return buscarNaBiblioteca(tagAtual ? filtrarPorTag(ordenados, tagAtual).map((r) => r.arquivo) : ordenados, consulta);
+  }, [buscando, arquivos, leitura, tagAtual, consulta]);
+
+  const totalGrifos = arquivos.reduce((s, a) => s + a.totalGrifos, 0);
+  const passos = trilha(lugar, pastas, apelidos);
+
+  const adicionar = async () => {
+    const pasta = await aoAdicionarPasta();
+    if (pasta) ir(pasta.replace(/\/+$/, "") || "/");
+  };
+
+  // "/" (ou Ctrl+F) vai pro campo de busca; Esc solta o filtro de tag; Backspace e Alt+← sobem um nível.
+  useEffect(() => {
+    const aoTeclar = (e: KeyboardEvent) => {
+      const emCampo = (e.target as HTMLElement).closest?.("input, textarea, select, [contenteditable]");
+      const atalho =
+        (e.key === "/" && !e.ctrlKey && !e.metaKey && !emCampo) || ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "f");
+      if (atalho && campoBusca.current) {
+        e.preventDefault();
+        campoBusca.current.focus();
+        campoBusca.current.select();
+      } else if (e.key === "Escape") {
+        mudar({ tag: null });
+      } else if (
+        !emCampo &&
+        lugar !== null &&
+        ((e.key === "Backspace" && !e.altKey && !e.ctrlKey && !e.metaKey) || (e.key === "ArrowLeft" && e.altKey))
+      ) {
+        e.preventDefault();
+        ir(nivelAcima(lugar, pastas));
+      }
+    };
+    window.addEventListener("keydown", aoTeclar);
+    return () => window.removeEventListener("keydown", aoTeclar);
+  }, [mudar, ir, lugar, pastas]);
+
+  return (
+    <div className="app app--biblioteca">
+      <nav className="lateral" aria-label="Navegação">
+        <button
+          className={`linha${lugar === null && !tagAtual ? " linha--ativa" : ""}`}
+          aria-current={lugar === null ? "location" : undefined}
+          title="Início da biblioteca: pastas e o que você leu por último"
+          onClick={() => {
+            // Volta pro começo de verdade: sem pasta, sem tag e sem busca.
+            mudar({ lugar: null, tag: null });
+            setConsulta("");
+            centro.current?.scrollTo({ top: 0 });
+          }}
+        >
+          <span className="linha__icone">
+            <Library size={16} strokeWidth={1.5} />
+          </span>
+          <span className="linha__texto">Biblioteca</span>
+        </button>
+
+        {/* Pastas e tags dividem a lateral em abas: cada lista tem a altura toda e uma árvore
+            grande não empurra mais as tags pra fora da tela. */}
+        <div className="segmentos lateral__abas" role="group" aria-label="Lista da lateral">
+          <button className="segmentos__opcao" aria-pressed={aba === "pastas"} aria-controls="lateral-lista" onClick={() => mudar({ abaLateral: "pastas" })}>
+            Pastas <span className="linha__extra">{pastas.length}</span>
+          </button>
+          <button className="segmentos__opcao" aria-pressed={aba === "tags"} aria-controls="lateral-lista" onClick={() => mudar({ abaLateral: "tags" })}>
+            Tags <span className="linha__extra">{tags.length}</span>
+            {/* Com a aba Pastas aberta, o ponto lembra que há uma tag filtrando o centro. */}
+            {tagAtual && aba !== "tags" && (
+              <span className="ponto lateral__aviso-tag" role="img" aria-label={`Filtro de tag ativo: ${tagAtual}`} style={{ background: `var(--tag-${corDaTag(tagAtual)})` }} />
+            )}
+          </button>
+        </div>
+
+        <div className="lateral__rolagem" id="lateral-lista">
+          {aba === "pastas" ? (
+            <div className="lateral__lista">
+              <ArvoreDePastas arvore={arvore} lugar={lugar} abertos={abertos} cores={cores} aoAlternar={alternar} aoIr={ir} aoMenu={abrirMenu} />
+              <button className="linha linha--muda" onClick={() => void adicionar()} disabled={pronto?.soLeitura}>
+                <span className="linha__icone">
+                  <Plus size={16} strokeWidth={1.5} />
+                </span>
+                <span className="linha__texto">Adicionar pasta</span>
+              </button>
+            </div>
+          ) : tags.length === 0 ? (
+            <p className="bloco__vazio lateral__vazio">{lugar ? "Nenhuma tag nesta pasta." : "Nenhuma tag ainda. Elas vêm do frontmatter dos arquivos e dos grifos."}</p>
+          ) : (
+            <>
+              <label className="campo-busca lateral__filtro">
+                <Search size={16} strokeWidth={1.5} aria-hidden />
+                <input
+                  type="search"
+                  value={filtroTags}
+                  placeholder={lugar ? "Filtrar tags nesta pasta" : "Filtrar tags"}
+                  aria-label={lugar ? "Filtrar tags nesta pasta" : "Filtrar tags"}
+                  spellCheck={false}
+                  autoComplete="off"
+                  onChange={(e) => setFiltroTags(e.target.value)}
+                  onKeyDown={(e) => {
+                    // Esc limpa o filtro; só com o campo vazio ele chega ao atalho que solta a tag.
+                    if (e.key === "Escape" && filtroTags) {
+                      e.stopPropagation();
+                      setFiltroTags("");
+                    }
+                  }}
+                />
+              </label>
+              {tagsNaLateral.length === 0 ? (
+                <p className="bloco__vazio lateral__vazio">Nenhuma tag com “{filtroTags.trim()}”</p>
+              ) : (
+                <div className="lateral__lista">
+                  {tagsNaLateral.map((t) => (
+                    <button
+                      key={t.nome}
+                      className={`linha${tagAtual === t.nome ? " linha--ativa" : ""}`}
+                      aria-pressed={tagAtual === t.nome}
+                      onClick={() => mudar({ tag: tagAtual === t.nome ? null : t.nome })}
+                    >
+                      <span className="linha__icone">
+                        <span className="ponto" style={{ background: `var(--tag-${corDaTag(t.nome)})` }} />
+                      </span>
+                      <span className="linha__texto">{t.nome}</span>
+                      <span className="linha__extra">{t.arquivos}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
+        <div className="lateral__rodape lateral__rodape--contagem">
+          {plural(arquivos.length, "arquivo")} · {plural(totalGrifos, "grifo")}
+        </div>
+      </nav>
+
+      {/* Centro e painel num cartão só, ao lado do cartão da lateral. */}
+      <div className="cartao">
+        {!pronto ? (
+          <main className="centro">
+            <p className="bloco__vazio biblioteca__carregando">Abrindo a biblioteca…</p>
+          </main>
+        ) : pastas.length === 0 ? (
+          <main className="centro">
+            {pronto.soLeitura && <AvisoSoLeitura />}
+            <SemPastas
+              soLeitura={pronto.soLeitura}
+              progressoDoGuia={progressoDoGuia(leitura)}
+              aoAdicionarPasta={() => void adicionar()}
+              aoAbrirArquivo={aoAbrirArquivo}
+              aoAbrirGuia={aoAbrirGuia}
+            />
+          </main>
+        ) : (
+          <>
+            <main className="centro biblioteca" ref={centro}>
+              {lugar !== null && (
+                <nav className="trilha" aria-label="Trilha">
+                  {passos.map((p, i) => {
+                    const ultimo = i === passos.length - 1;
+                    return (
+                      <span key={p.caminho ?? ""} className="trilha__passo">
+                        {i > 0 && <ChevronRight className="trilha__divisor" size={14} strokeWidth={1.5} aria-hidden />}
+                        {ultimo ? (
+                          <span className="trilha__atual" aria-current="location" title={p.caminho ?? undefined}>
+                            {p.nome}
+                          </span>
+                        ) : (
+                          <button className="trilha__link" onClick={() => ir(p.caminho)} title={p.caminho ?? "Biblioteca"}>
+                            {p.nome}
+                          </button>
+                        )}
+                      </span>
+                    );
+                  })}
+                </nav>
+              )}
+              <header className="biblioteca__cabecalho">
+                <div className="biblioteca__titulos">
+                  <h1 title={lugar ?? undefined}>{lugar ? no!.nome : "Biblioteca"}</h1>
+                  <div className="biblioteca__sub">
+                    {lugar
+                      ? `${plural(resumo.totalArquivos, "arquivo")}${subpastas.length ? ` · ${plural(subpastas.length, "subpasta")}` : ""}`
+                      : `${plural(arquivos.length, "arquivo")} em ${plural(pastas.length, "pasta")}`}
+                  </div>
+                </div>
+                <div className="biblioteca__acoes">
+                  <label className="campo-busca">
+                    <Search size={16} strokeWidth={1.5} aria-hidden />
+                    <input
+                      ref={campoBusca}
+                      type="search"
+                      value={consulta}
+                      placeholder="Buscar"
+                      aria-label="Buscar na biblioteca"
+                      title="Nome do arquivo, títulos, tags e notas, na biblioteca toda · /"
+                      spellCheck={false}
+                      autoComplete="off"
+                      onChange={(e) => setConsulta(e.target.value)}
+                      onFocus={() => setBuscaEmFoco(true)}
+                      onBlur={() => setBuscaEmFoco(false)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") {
+                          // Só limpa a busca; o filtro de tag fica.
+                          e.stopPropagation();
+                          setConsulta("");
+                          e.currentTarget.blur();
+                        } else if (e.key === "Enter" && resultados.length) {
+                          aoAbrir(resultados[0].arquivo.caminho);
+                        }
+                      }}
+                    />
+                    {!consulta && !buscaEmFoco && (
+                      <kbd className="tecla" aria-hidden>
+                        /
+                      </kbd>
+                    )}
+                  </label>
+                  {lugar === null && (
+                    <>
+                      <button className="botao-secundario" onClick={aoAbrirArquivo} title="Abrir um arquivo de qualquer lugar · Ctrl+O">
+                        <FileText size={16} strokeWidth={1.5} /> Abrir arquivo
+                      </button>
+                      <button className="botao-primario" onClick={() => void adicionar()} disabled={pronto.soLeitura}>
+                        <Plus size={16} strokeWidth={1.5} /> Adicionar pasta
+                      </button>
+                    </>
+                  )}
+                </div>
+              </header>
+
+              {pronto.soLeitura && <AvisoSoLeitura />}
+
+              {buscando ? (
+                <section className="biblioteca__secao" aria-live="polite">
+                  <h2 className="biblioteca__rotulo">
+                    Resultados na biblioteca
+                    <span className="biblioteca__contagem">{plural(resultados.length, "arquivo")}</span>
+                    {tagAtual && <FiltroDeTag tag={tagAtual} aoLimpar={() => mudar({ tag: null })} />}
+                  </h2>
+                  {resultados.length === 0 ? (
+                    <p className="bloco__vazio resultados__vazio">Nada encontrado pra “{consulta.trim()}”</p>
+                  ) : (
+                    <div className="resultados">
+                      {resultados.map((r) => (
+                        <LinhaDeResultado
+                          key={r.arquivo.caminho}
+                          resultado={r}
+                          consulta={consulta}
+                          local={localDoArquivo(r.arquivo.caminho, pastas, apelidos)}
+                          aoAbrir={() => aoAbrir(r.arquivo.caminho)}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </section>
+              ) : (
+                <>
+                  {lugar === null && subpastas.length > 0 && (
+                    <section className="biblioteca__secao">
+                      <h2 className="biblioteca__rotulo">Pastas</h2>
+                      <div className="pastas">
+                        {subpastas.map((r) => (
+                          <CartaoPasta
+                            key={r.pasta}
+                            resumo={r}
+                            nome={nomeDaRaiz(r.pasta, apelidos)}
+                            cor={cores[r.pasta] ?? null}
+                            aoEntrar={() => ir(r.pasta)}
+                            aoMenu={(x, y) => abrirMenu(r.pasta, x, y)}
+                          />
+                        ))}
+                      </div>
+                    </section>
+                  )}
+
+                  {lugar !== null || tagAtual ? (
+                    <section ref={secaoDeArquivos} className="biblioteca__secao biblioteca__secao--arquivos">
+                      <div className="biblioteca__rotulo-com-acao">
+                        <h2 className="biblioteca__rotulo">
+                          {lugar ? "Conteúdo" : "Arquivos com a tag"}
+                          <span className="biblioteca__contagem">
+                            {lugar && pastasNaTabela.length
+                              ? `${plural(pastasNaTabela.length, "pasta")} · ${plural(linhas.length, "arquivo")}`
+                              : linhas.length}
+                          </span>
+                          {tagAtual && <FiltroDeTag tag={tagAtual} aoLimpar={() => mudar({ tag: null })} />}
+                        </h2>
+                        <SeletorDeOrdem ordem={vista.ordem} aoMudar={(ordem) => mudar({ ordem })} />
+                      </div>
+                      <BarraDeFiltros vista={vista} mudar={mudar} comSubpastas={lugar !== null} />
+                      <TabelaDeArquivos
+                        linhas={linhas}
+                        leitura={leitura}
+                        ordem={vista.ordem}
+                        comOrigem={tagAtual !== null}
+                        local={
+                          lugar === null
+                            ? {
+                                rotulo: "Pasta",
+                                de: (r) => localDoArquivo(r.arquivo.caminho, pastas, apelidos),
+                              }
+                            : vista.incluirSubpastas
+                              ? {
+                                  rotulo: "Subpasta",
+                                  de: (r) => subpastaDoArquivo(r.arquivo, lugar),
+                                }
+                              : undefined
+                        }
+                        vazio={
+                          comSubpastas > 0 ? (
+                            <>
+                              Nenhum arquivo direto nesta pasta com esses filtros.{" "}
+                              <button className="botao-link" onClick={() => mudar({ incluirSubpastas: true })}>
+                                Incluir subpastas ({comSubpastas})
+                              </button>
+                            </>
+                          ) : (
+                            "Nenhum arquivo com esses filtros"
+                          )
+                        }
+                        aoAbrir={aoAbrir}
+                        pastas={pastasNaTabela}
+                        aoEntrar={ir}
+                      />
+                    </section>
+                  ) : (
+                    <section className="biblioteca__secao biblioteca__secao--arquivos">
+                      <h2 className="biblioteca__rotulo">Continuar lendo</h2>
+                      {recentes.length === 0 ? (
+                        <p className="bloco__vazio resultados__vazio">Ainda não há leituras. Os arquivos que você abrir aparecem aqui.</p>
+                      ) : (
+                        <TabelaDeArquivos
+                          linhas={recentes.map((arquivo) => ({
+                            arquivo,
+                            noDocumento: false,
+                            emGrifos: 0,
+                          }))}
+                          leitura={leitura}
+                          ordem="leitura"
+                          comOrigem={false}
+                          local={{
+                            rotulo: "Pasta",
+                            de: (r) => localDoArquivo(r.arquivo.caminho, pastas, apelidos),
+                          }}
+                          vazio={null}
+                          aoAbrir={aoAbrir}
+                        />
+                      )}
+                    </section>
+                  )}
+
+                  {lugar === null && !tagAtual && avulsos.length > 0 && (
+                    <section className="biblioteca__secao">
+                      <h2 className="biblioteca__rotulo">
+                        Arquivos avulsos
+                        <span className="biblioteca__contagem">fora das pastas</span>
+                      </h2>
+                      <div className="resultados">
+                        {avulsos.map((a) => (
+                          <button key={a.caminho} className="resultado" onClick={() => aoAbrir(a.caminho)} title={a.caminho}>
+                            <span className="resultado__topo">
+                              <span className="resultado__icone">
+                                <FileText size={16} strokeWidth={1.5} />
+                              </span>
+                              <span className="resultado__titulo">{nomeDe(a.caminho)}</span>
+                              <span className="resultado__pasta">{pastaDe(a.caminho)}</span>
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+                </>
+              )}
+            </main>
+
+            <PainelDoLugar
+              titulo={lugar ? no!.nome : "Biblioteca"}
+              sub={lugar === null ? "biblioteca" : ehPastaDaBiblioteca ? "pasta" : "subpasta"}
+              resumo={resumo}
+              lidos={lugar ? contarLidos(lugar, arquivos, leitura) : arquivos.filter((a) => estaLido(leitura[a.caminho])).length}
+              tags={tags}
+              caminho={lugar}
+              totalPastas={pastas.length}
+              comErro={lugar !== null && pronto.pastasComErro.includes(lugar)}
+              aoRemover={ehPastaDaBiblioteca ? () => aoRemoverPasta(lugar) : null}
+              cor={ehPastaDaBiblioteca ? (cores[lugar] ?? null) : undefined}
+              aoMudarCor={ehPastaDaBiblioteca ? (cor) => aoMudarCorDaPasta(lugar, cor) : undefined}
+              soLeitura={pronto.soLeitura}
+              tagAtual={tagAtual}
+              aoEscolherTag={escolherTagNoPainel}
+            />
+          </>
+        )}
+      </div>
+
+      {menu && pastas.includes(menu.pasta) && (
+        <MenuDaPasta
+          {...menu}
+          nome={nomeDaRaiz(menu.pasta, apelidos)}
+          apelido={apelidos[menu.pasta] ?? ""}
+          cor={cores[menu.pasta] ?? null}
+          soLeitura={pronto?.soLeitura ?? true}
+          aoFechar={fecharMenu}
+          aoAbrir={() => ir(menu.pasta)}
+          aoMudarCor={(cor) => aoMudarCorDaPasta(menu.pasta, cor)}
+          aoMudarApelido={(apelido) => aoMudarApelidoDaPasta(menu.pasta, apelido)}
+          aoMostrarNoSistema={() => aoMostrarNoSistema(menu.pasta)}
+          aoCopiarCaminho={() => void copiarTexto(menu.pasta)}
+          aoRemover={() => aoRemoverPasta(menu.pasta)}
+        />
+      )}
+    </div>
+  );
+}
+
+function FiltroDeTag({ tag, aoLimpar }: { tag: string; aoLimpar: () => void }) {
+  return (
+    <span className="filtro">
+      <span className="ponto" style={{ background: `var(--tag-${corDaTag(tag)})` }} />
+      {tag}
+      <button className="filtro__limpar" onClick={aoLimpar} aria-label="Limpar filtro" title="Limpar filtro · Esc">
+        <X size={12} strokeWidth={1.5} />
+      </button>
+    </span>
+  );
+}
+
+/** O texto com o termo buscado destacado. */
+function Realce({ texto, consulta }: { texto: string; consulta: string }) {
+  return (
+    <>
+      {partesDestacadas(texto, consulta).map((p, i) =>
+        p.destaque ? (
+          <mark key={i} className="realce">
+            {p.texto}
+          </mark>
+        ) : (
+          p.texto
+        ),
+      )}
+    </>
+  );
+}
+
+/** Quantas linhas de motivo cabem embaixo do título antes do "e mais". */
+const MOTIVOS_VISIVEIS = 3;
+
+function LinhaDeResultado({
+  resultado,
+  consulta,
+  local,
+  aoAbrir,
+}: {
+  resultado: ResultadoDaBusca;
+  consulta: string;
+  local: string;
+  aoAbrir: () => void;
+}) {
+  const { arquivo } = resultado;
+  // O título já aparece destacado no topo; não vira linha de motivo.
+  const motivos = resultado.motivos.filter((m) => m.tipo !== "titulo");
+  const sobra = motivos.length - MOTIVOS_VISIVEIS;
+  return (
+    <button className="resultado" onClick={aoAbrir} title={arquivo.caminho}>
+      <span className="resultado__topo">
+        <span className="resultado__icone">
+          <FileText size={16} strokeWidth={1.5} />
+        </span>
+        <span className="resultado__titulo">
+          <Realce texto={arquivo.titulo} consulta={consulta} />
+        </span>
+        <span className="resultado__pasta">{local}</span>
+      </span>
+      {motivos.length > 0 && (
+        <span className="resultado__motivos">
+          {motivos.slice(0, MOTIVOS_VISIVEIS).map((m, i) => (
+            <LinhaDeMotivo key={i} motivo={m} consulta={consulta} />
+          ))}
+          {sobra > 0 && <span className="motivo motivo--mais">e mais {sobra}</span>}
+        </span>
+      )}
+    </button>
+  );
+}
+
+function LinhaDeMotivo({ motivo, consulta }: { motivo: Motivo; consulta: string }) {
+  const texto = motivo.tipo === "nota" ? recortarEmVolta(motivo.texto, consulta) : motivo.texto;
+  return (
+    <span className="motivo">
+      <span className="motivo__tipo">{ROTULO_DO_MOTIVO[motivo.tipo]}</span>
+      <span className="motivo__ponto" aria-hidden>
+        ·
+      </span>
+      <span className="motivo__texto">
+        <Realce texto={texto} consulta={consulta} />
+        {motivo.trecho && <span className="motivo__trecho">“{recortarEmVolta(motivo.trecho, "", 0, 60)}”</span>}
+      </span>
+    </span>
+  );
+}
+
+function AvisoSoLeitura() {
+  return <div className="aviso">A configuração foi salva por uma versão mais nova do Mochi. Dá pra ver a biblioteca, mas não mudar as pastas.</div>;
+}
+
+/**
+ * Contorno da frente de vidro da pasta, pro `clip-path`: a aba no canto superior esquerdo desce em S até o corpo.
+ * `polygon()` não tem curva, então os cantos e a rampa viram pontos; as medidas em % acompanham a largura do cartão.
+ * `recuo` encolhe o contorno pra dentro (o aro de brilho é o contorno menos ele mesmo recuado 1px).
+ */
+function contornoDaFrente(recuo: number): string[] {
+  const ABA = 42; // % da largura
+  const ALTURA_DA_ABA = 12;
+  const RAMPA = 22;
+  const RAIO = 14;
+  const pontos: string[] = [];
+  const medida = (pct: number, px: number) => {
+    const n = Math.round(px * 10) / 10;
+    return pct ? `calc(${pct}% ${n < 0 ? "-" : "+"} ${Math.abs(n)}px)` : `${n}px`;
+  };
+  const arco = (cxPct: number, cxPx: number, cyPct: number, cyPx: number, de: number, ate: number) => {
+    for (let i = 0; i <= 4; i++) {
+      const a = ((de + ((ate - de) * i) / 4) * Math.PI) / 180;
+      pontos.push(`${medida(cxPct, cxPx + (RAIO - recuo) * Math.cos(a))} ${medida(cyPct, cyPx + (RAIO - recuo) * Math.sin(a))}`);
+    }
+  };
+  arco(0, RAIO, 0, RAIO, 180, 270);
+  for (let i = 0; i <= 6; i++) {
+    const t = i / 6;
+    pontos.push(`${medida(ABA, RAMPA * t)} ${medida(0, recuo + (ALTURA_DA_ABA * (1 - Math.cos(Math.PI * t))) / 2)}`);
+  }
+  arco(100, -RAIO, 0, ALTURA_DA_ABA + RAIO, 270, 360);
+  arco(100, -RAIO, 100, -RAIO, 0, 90);
+  arco(0, RAIO, 100, -RAIO, 90, 180);
+  return pontos;
+}
+const FORMA_DA_FRENTE = `polygon(${contornoDaFrente(0).join(", ")})`;
+const FORMA_DO_ARO = (() => {
+  const fora = contornoDaFrente(0);
+  const dentro = contornoDaFrente(1);
+  return `polygon(evenodd, ${[...fora, fora[0], ...dentro, dentro[0]].join(", ")})`;
+})();
+
+/** A pasta: fundo e aba na cor, duas folhas saindo (uma com grifo) e a frente de vidro fosco com os dados. Clicar entra nela. */
+function CartaoPasta({
+  resumo,
+  nome,
+  cor: corDaPasta,
+  aoEntrar,
+  aoMenu,
+}: {
+  resumo: ResumoPasta;
+  nome: string;
+  cor: Cor | null;
+  aoEntrar: () => void;
+  aoMenu: (x: number, y: number) => void;
+}) {
+  const cor = corPredominante(resumo.grifosPorCor);
+  return (
+    <button
+      className={`pasta${corDaPasta ? " pasta--colorida" : ""}`}
+      style={corDaPasta ? ({ "--cor-pasta": `var(--tag-${corDaPasta})` } as CSSProperties) : undefined}
+      onClick={aoEntrar}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        aoMenu(e.clientX, e.clientY);
+      }}
+      title={resumo.pasta}
+    >
+      <span className="pasta__aba" />
+      <span className="pasta__fundo" />
+      <span className="pasta__folha pasta__folha--tras">
+        <span className="pasta__risco" style={{ width: "64%" }} />
+        <span className="pasta__risco" style={{ width: "78%" }} />
+      </span>
+      <span className="pasta__folha">
+        <span className="pasta__risco" style={{ width: "58%" }} />
+        <span className={`pasta__grifo amostra amostra--${cor}`} />
+        <span className="pasta__risco" style={{ width: "72%" }} />
+        <span className="pasta__risco" style={{ width: "44%" }} />
+      </span>
+      <span className="pasta__frente" style={{ clipPath: FORMA_DA_FRENTE }}>
+        <span className="pasta__nome">{nome}</span>
+        <span className="pasta__meta">
+          {plural(resumo.totalArquivos, "arquivo")} · {plural(resumo.totalGrifos, "grifo")}
+        </span>
+      </span>
+      <span className="pasta__aro" style={{ clipPath: FORMA_DO_ARO }} />
+    </button>
+  );
+}
