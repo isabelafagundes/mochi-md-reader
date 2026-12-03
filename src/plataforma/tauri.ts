@@ -6,6 +6,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { openPath, openUrl } from "@tauri-apps/plugin-opener";
 import type { ArquivoListado, Plataforma } from ".";
 import { ehMarkdown, juntar, nomeDe, pastaDe, pastaIgnorada } from "../nucleo/caminhos";
+import { mudouOConteudo } from "../nucleo/vigia";
 
 export function criarPlataformaTauri(): Plataforma {
   return {
@@ -57,6 +58,7 @@ export function criarPlataformaTauri(): Plataforma {
       return watch(
         pasta,
         (evento) => {
+          if (!mudouOConteudo(evento.type)) return;
           if (evento.paths.some((p) => nomeDe(p) === nome && pastaDe(p) === pasta)) aoMudar();
         },
         { delayMs: 300 },
