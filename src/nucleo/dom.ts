@@ -20,7 +20,7 @@ export function textoVisivel(raiz: Node): string {
 }
 
 /** Posição de um ponto (nó + offset, como vem de uma Range) no texto visível. */
-function posicaoNoTexto(raiz: Node, no: Node, offset: number): number | null {
+export function posicaoNoTexto(raiz: Node, no: Node, offset: number): number | null {
   if (!raiz.contains(no)) return null;
   let total = 0;
   if (no.nodeType === Node.TEXT_NODE) {
@@ -50,6 +50,21 @@ export function intervaloDaRange(raiz: Node, range: Range): Intervalo | null {
   const fim = posicaoNoTexto(raiz, range.endContainer, range.endOffset);
   if (inicio === null || fim === null || fim <= inicio) return null;
   return { inicio, fim };
+}
+
+/**
+ * A parte da Range que cai dentro da raiz. Quem arrasta a partir da margem do papel começa a
+ * seleção fora do texto; sem o recorte, ela inteira era descartada. `null` se não tocar a raiz.
+ */
+export function recortarNaRaiz(raiz: Node, range: Range): Range | null {
+  if (!range.intersectsNode(raiz)) return null;
+  const doc = raiz.ownerDocument ?? (raiz as Document);
+  const daRaiz = doc.createRange();
+  daRaiz.selectNodeContents(raiz);
+  const r = range.cloneRange();
+  if (r.compareBoundaryPoints(Range.START_TO_START, daRaiz) < 0) r.setStart(daRaiz.startContainer, daRaiz.startOffset);
+  if (r.compareBoundaryPoints(Range.END_TO_END, daRaiz) > 0) r.setEnd(daRaiz.endContainer, daRaiz.endOffset);
+  return r.collapsed ? null : r;
 }
 
 /** O inverso de `intervaloDaRange`: a Range que cobre o intervalo do texto visível. */

@@ -2,6 +2,7 @@ import { estaNaPasta, pastaDaBiblioteca, type ContagemDeTag, type Leituras, type
 import { nomeDe, pastaDe } from "./caminhos";
 import { estaLido, type EntradaLeitura } from "./config";
 import { normalizarTag } from "./tags";
+import type { Cor } from "./cores";
 
 /**
  * Navegação da biblioteca por diretório: a árvore das pastas, os arquivos de cada nível,
@@ -159,6 +160,8 @@ export type Ordem = "nome" | "modificacao" | "leitura";
 export interface Filtros {
   comGrifos: boolean;
   leitura: FiltroDeLeitura;
+  /** Só arquivos com algum grifo desta cor. */
+  cor?: Cor | null;
 }
 
 /** Nunca aberto ou parado no topo é não lido; a partir de `LIMITE_LIDO`, lido. */
@@ -171,6 +174,7 @@ export function filtrarArquivos(arquivos: ResumoArquivo[], filtros: Filtros, lei
   return arquivos.filter(
     (a) =>
       (!filtros.comGrifos || a.totalGrifos > 0) &&
+      (!filtros.cor || a.grifosPorCor[filtros.cor] > 0) &&
       (filtros.leitura === "todos" || estadoDeLeitura(leitura[a.caminho]) === filtros.leitura),
   );
 }
@@ -249,6 +253,8 @@ export interface VistaDaBiblioteca {
   /** Pasta mostrada; `null` é a raiz. */
   lugar: string | null;
   tag: string | null;
+  /** Cor de grifo que filtra o centro, escolhida no painel da direita. */
+  cor: Cor | null;
   incluirSubpastas: boolean;
   comGrifos: boolean;
   leitura: FiltroDeLeitura;
@@ -260,5 +266,5 @@ export interface VistaDaBiblioteca {
 export type AbaLateral = "pastas" | "tags";
 
 export function vistaInicial(): VistaDaBiblioteca {
-  return { lugar: null, tag: null, incluirSubpastas: false, comGrifos: false, leitura: "todos", ordem: "nome", abaLateral: "pastas" };
+  return { lugar: null, tag: null, cor: null, incluirSubpastas: false, comGrifos: false, leitura: "todos", ordem: "nome", abaLateral: "pastas" };
 }

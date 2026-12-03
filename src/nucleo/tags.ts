@@ -1,5 +1,3 @@
-import { CORES, type Cor } from "./cores";
-
 export type OrigemTag = "frontmatter" | "app";
 
 export interface TagDoDocumento {
@@ -35,9 +33,22 @@ export function juntarTags(doFrontmatter: string[], doApp: string[]): TagDoDocum
   return resultado;
 }
 
-/** Cor padrão de uma tag: sempre a mesma pro mesmo nome. */
-export function corDaTag(nome: string): Cor {
+/**
+ * As tags têm tintas próprias, fora dos cinco marca-textos: uma bolinha amarela ao lado de
+ * "Amarelo" fazia a tag parecer um filtro de grifo. As tintas vêm do CSS (`--tinta-tag-*`).
+ */
+export const TINTAS_DE_TAG = ["ferrugem", "petroleo", "ardosia"] as const;
+
+export type TintaDeTag = (typeof TINTAS_DE_TAG)[number];
+
+/** Tinta de uma tag: sempre a mesma pro mesmo nome. */
+export function tintaDaTag(nome: string): TintaDeTag {
   let h = 0;
   for (const ch of nome) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return CORES[h % CORES.length];
+  return TINTAS_DE_TAG[h % TINTAS_DE_TAG.length];
+}
+
+/** A tinta da tag como valor de CSS, pra bolinha. */
+export function fundoDaTag(nome: string): string {
+  return `var(--tinta-tag-${tintaDaTag(nome)})`;
 }

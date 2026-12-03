@@ -57,6 +57,10 @@
   --tag-verde: #3c9f63;
   --tag-azul: #4a86d6;
   --tag-lilas: #8268d6;
+  /* Tags: tintas próprias, fora dos cinco marca-textos (que ficam só nos grifos). */
+  --tinta-tag-ferrugem: #b8653f;
+  --tinta-tag-petroleo: #2e8a7f;
+  --tinta-tag-ardosia: #6c7a8e;
 
   --ui: "Instrument Sans", system-ui, sans-serif;
   --serif: "Literata", Georgia, serif;
@@ -106,6 +110,9 @@
   --tag-verde: #4f8f3f;
   --tag-azul: #3f78c2;
   --tag-lilas: #7a5fc2;
+  --tinta-tag-ferrugem: #ad5f3a;
+  --tinta-tag-petroleo: #2c7d72;
+  --tinta-tag-ardosia: #6b7484;
 
   --brilho-pasta: rgba(255, 252, 244, 0.5);
   --sombra-selecao: 0 8px 24px rgba(63, 120, 194, 0.16);
@@ -153,7 +160,7 @@
   --hl-azul: #1d3d63;
   --hl-lilas: #3e306e;
   /* Fora do texto os mesmos tons, um pouco mais acesos, pra não sumir no fundo escuro. */
-  --amostra-amarelo: #8a6b1c;
+  --amostra-amarelo: #b38a2c;
   --amostra-rosa: #9a4058;
   --amostra-verde: #2f704a;
   --amostra-azul: #2d5b93;
@@ -163,6 +170,9 @@
   --tag-verde: #5cbf82;
   --tag-azul: #6fa3e6;
   --tag-lilas: #a18ae6;
+  --tinta-tag-ferrugem: #d98a64;
+  --tinta-tag-petroleo: #5fb3a8;
+  --tinta-tag-ardosia: #9aa6b8;
 
   --brilho-pasta: rgba(255, 255, 255, 0.04);
   --sombra-selecao: 0 8px 24px rgba(0, 0, 0, 0.35);
@@ -322,7 +332,7 @@ button { font: inherit; color: inherit; }
 .botao-icone--copiado { width: auto; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; color: var(--tinta); font-size: 13px; }
 
 .papel {
-  flex: 1; min-height: 0; margin: 0 24px; overflow-y: auto; background: var(--superficie);
+  position: relative; flex: 1; min-height: 0; margin: 0 24px; overflow-y: auto; background: var(--superficie);
   border-radius: var(--raio-cartao) var(--raio-cartao) 0 0; box-shadow: 0 0 0 1px var(--linha);
   scroll-behavior: smooth;
 }
@@ -565,9 +575,10 @@ button.chip--ativo, button.chip--ativo:hover { color: var(--tinta); background: 
 }
 .grifo-item:hover { background: var(--pagina); }
 .grifo-item--ativo { background: var(--pagina); box-shadow: inset 0 0 0 1px var(--linha); }
-.grifo-item__trecho { font-family: var(--serif); font-size: 14px; line-height: 20px; }
-.grifo-item__nota { font-size: 13px; color: var(--tinta-2); margin-top: 4px; white-space: pre-wrap; }
-.grifo-item__meta { font-size: 12px; color: var(--tinta-3); margin-top: 4px; }
+/* overflow-wrap: um trecho sem espaço (uma URL, "aaaa…") quebra em vez de vazar do painel. */
+.grifo-item__trecho { font-family: var(--serif); font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.grifo-item__nota { font-size: 13px; color: var(--tinta-2); margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.grifo-item__meta { font-size: 12px; color: var(--tinta-3); margin-top: 4px; overflow-wrap: anywhere; }
 .grifo-item--orfao .grifo-item__trecho { color: var(--tinta-3); }
 
 .editor { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
@@ -626,6 +637,78 @@ button.chip--ativo, button.chip--ativo:hover { color: var(--tinta); background: 
 }
 .barra-grifo__acao:hover { background: var(--barra-hover); }
 @keyframes surgir { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+/* ---------- Ferramentas da leitura (Ferramentas.tsx, no cabeçalho do documento) ----------
+   Seleção, Caneta, Borracha, Tag e Nota; desfazer e refazer; "só os grifos" e a régua.
+   A ferramenta ligada ganha o fundo elevado com contorno, pra ler como modo e não como clique. */
+.ferramentas { display: flex; align-items: center; gap: 4px; margin-right: 4px; }
+.ferramentas__grupo { display: flex; align-items: center; gap: 2px; }
+.ferramentas__divisor { width: 1px; height: 16px; background: var(--linha-forte); margin: 0 4px; flex-shrink: 0; }
+.ferramenta { position: relative; }
+.botao-icone.ferramenta--ligada { background: var(--elevado); color: var(--tinta); box-shadow: inset 0 0 0 1px var(--linha-forte); }
+/* O traço de marca-texto sob a caneta mostra a cor ativa. */
+.ferramenta__tinta { position: absolute; left: 10px; right: 10px; bottom: 4px; height: 3px; border-radius: 2px; }
+.botao-icone.ferramenta--com-rotulo { width: auto; max-width: 144px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; }
+.ferramenta__rotulo { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ferramentas__tag { position: relative; }
+.nova-tag.carimbo { width: 264px; top: calc(100% + 12px); left: auto; right: 0; box-shadow: 0 0 0 1px var(--linha-forte), var(--sombra-flutuante); }
+.carimbo__cores { display: flex; gap: 8px; margin-top: 12px; padding-left: 2px; }
+.carimbo .nova-tag__previa { white-space: normal; line-height: 18px; }
+.ferramentas__item { position: relative; }
+/* Cores da Caneta, Tag e Nota: um balão sob a ferramenta ligada, com a ponta apontando pra ela. */
+.balao-cores {
+  position: absolute; z-index: 20; top: calc(100% + 12px); left: 50%; translate: -50% 0;
+  display: flex; gap: 8px; padding: 10px 12px; background: var(--superficie); border-radius: 12px;
+  box-shadow: 0 0 0 1px var(--linha-forte), var(--sombra-flutuante); animation: surgir 140ms var(--curva);
+}
+/* A ponta: um triângulo na cor do contorno e, 1px abaixo, outro na cor do balão, que cobre a
+   linha de cima do balão sob a ponta. Feitos com borda pra o contorno ficar nítido na diagonal. */
+/* A ponta também serve ao balão da Tag, que fica alinhado à direita: lá ela é um elemento à parte,
+   centrado no botão, pra apontar pra ele seja qual for a largura do rótulo. */
+.ponta-de-balao { position: absolute; z-index: 21; top: calc(100% + 12px); left: 50%; width: 0; height: 0; }
+.balao-cores::before, .balao-cores::after, .ponta-de-balao::before, .ponta-de-balao::after {
+  content: ""; position: absolute; left: 50%; width: 0; height: 0; translate: -50% 0;
+  border: solid transparent; border-top-width: 0;
+}
+.balao-cores::before, .ponta-de-balao::before { top: -8px; border-width: 0 8px 8px; border-bottom-color: color-mix(in srgb, var(--tinta) 18%, var(--superficie)); }
+.balao-cores::after, .ponta-de-balao::after { top: -6px; border-width: 0 7px 7px; border-bottom-color: var(--superficie); }
+.balao-cores .cor, .carimbo__cores .cor { position: relative; width: 20px; height: 20px; }
+.balao-cores .cor[aria-checked="true"], .carimbo__cores .cor[aria-checked="true"] { box-shadow: 0 0 0 2px var(--superficie), 0 0 0 3.5px var(--tinta-2); }
+
+/* Cursor da ferramenta ligada (montado em cursores.ts); links continuam com a mãozinha. */
+.papel:not(.papel--selecao) .leitura, .papel:not(.papel--selecao) .leitura mark.grifo { cursor: var(--cursor-ferramenta, auto); }
+.papel:not(.papel--selecao) .leitura a[href] { cursor: pointer; }
+/* Caneta, Tag e Nota: o arrasto já aparece na cor que vai virar grifo. */
+:is(.papel--caneta, .papel--tag, .papel--nota) .leitura ::selection { background: var(--hl-caneta); }
+/* Borracha: o grifo sob o cursor esmaece antes do clique. */
+.papel--borracha .leitura mark.grifo:hover { opacity: 0.45; }
+
+/* Nota aberta junto do trecho: o cartão do pop-up de nota, preso ao papel. */
+.nota-solta { position: absolute; z-index: 20; width: 280px; height: 0; }
+.nota-solta--acima .nova-tag { top: auto; bottom: 8px; }
+
+/* Régua de leitura: véu na cor do papel em cima e embaixo do bloco sob o mouse. */
+.regua {
+  position: absolute; left: 0; right: 0; z-index: 5; pointer-events: none;
+  background: color-mix(in srgb, var(--superficie) 80%, transparent);
+  transition: top 160ms var(--curva), height 160ms var(--curva);
+}
+
+/* Só os grifos (filtrarSoGrifos): o que não tem grifo some, e um "⋯" marca onde houve corte. */
+.leitura .fora-do-resumo { display: none !important; }
+.leitura .depois-do-corte::before {
+  content: "⋯"; display: block; margin: 0 0 8px; font-family: var(--ui); font-size: 16px; font-weight: 400; line-height: 1;
+  letter-spacing: 0.2em; color: var(--tinta-3);
+}
+.resumo-vazio { margin: 0 0 16px; }
+
+/* Cabeçalho estreito (janela pequena com o painel aberto): sai o caminho da pasta, depois
+   o histórico (que continua no teclado: Ctrl+Z). */
+.centro { container-type: inline-size; }
+@container (max-width: 760px) { .cabecalho__caminho { display: none; } }
+@container (max-width: 600px) {
+  .ferramentas__historico, .ferramentas__divisor:has(+ .ferramentas__historico) { display: none; }
+}
 
 .marca {
   position: relative; display: grid; place-items: center; overflow: hidden; flex-shrink: 0; background: var(--tinta); color: var(--superficie);
@@ -860,23 +943,57 @@ button.chip--ativo, button.chip--ativo:hover { color: var(--tinta); background: 
 .tabela__lido { gap: 4px; font-size: 13px; color: var(--tinta-2); }
 
 /* Painel da pasta. */
-.painel__titulo { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.painel__sub { font-size: 13px; color: var(--tinta-3); }
+.painel__titulo { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.painel__sub { font-size: 13px; color: var(--tinta-3); white-space: nowrap; }
 .aviso--painel { margin: 16px 0 0; }
-.numero-grande { display: flex; align-items: baseline; gap: 6px; font-variant-numeric: tabular-nums; }
-.numero-grande strong { font-size: 28px; font-weight: 500; line-height: 1; }
-.numero-grande span { color: var(--tinta-2); }
-.bloco__barra { margin-top: 12px; }
 .grifos-por-cor { display: flex; gap: 2px; height: 8px; margin-bottom: 12px; }
 .grifos-por-cor > span { border-radius: 2px; }
-.legenda { display: grid; grid-template-columns: 1fr 1fr; row-gap: 6px; column-gap: 16px; }
-.legenda__item { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--tinta-2); }
-.legenda__nome { flex: 1; }
-.legenda__numero { font-family: var(--mono); font-size: 12px; color: var(--tinta-3); }
-.propriedade { min-height: 28px; display: flex; align-items: center; gap: 12px; font-size: 13px; }
-.propriedade > span:first-child { color: var(--tinta-2); }
-.propriedade__valor { margin-left: auto; min-width: 0; text-align: right; }
-.propriedade__valor--caminho { font-family: var(--mono); font-size: 12px; line-height: 18px; word-break: break-all; padding: 5px 0; }
+/* Painel do lugar (biblioteca ou pasta). Grifos e Pasta em cima com a altura que precisam; as tags
+   ocupam o resto e rolam por dentro; "Remover da biblioteca" fica preso na base. Com pouca altura,
+   o corpo inteiro rola e a lista de tags fica com o mínimo. */
+.painel-lugar__corpo {
+  flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-x: hidden; overflow-y: auto;
+  scrollbar-width: thin; scrollbar-color: var(--linha-forte) transparent;
+}
+.painel-lugar__topo { flex-shrink: 0; padding: 0 20px; }
+.painel-lugar__titulo { display: flex; align-items: baseline; }
+.painel-lugar__conta { margin-left: auto; font-family: var(--mono); }
+.painel-lugar__linhas { display: flex; flex-direction: column; gap: 2px; margin: 0 -8px; }
+.painel-lugar .linha { font-size: 13px; color: var(--tinta-2); transition: background-color var(--rapido) var(--curva), color var(--rapido) var(--curva); }
+.painel-lugar .linha:hover:not(:disabled) { color: var(--tinta); }
+/* Filtro ligado: o azul de seleção, como no resto do app. */
+.painel-lugar__filtro[aria-pressed="true"],
+.painel-lugar__filtro[aria-pressed="true"]:hover { background: var(--selecao-fundo); color: var(--selecao-tinta); }
+.painel-lugar__filtro[aria-pressed="true"] .linha__extra { color: var(--selecao-tinta); }
+/* O caminho e as ações que agem sobre ele ficam colados; a cor do cartão vem depois, separada por espaço. */
+.painel-lugar__onde { display: flex; flex-direction: column; gap: 4px; }
+/* Quebra depois das barras; um nome de pasta maior que a coluna quebra onde precisar. */
+.painel-lugar__caminho { margin: 0; font-family: var(--mono); font-size: 12px; line-height: 18px; color: var(--tinta-2); overflow-wrap: anywhere; }
+.painel-lugar__cor { margin-top: 20px; }
+.painel-lugar__rotulo { margin-bottom: 8px; font-size: 13px; line-height: 20px; color: var(--tinta-2); }
+.painel-lugar__tags {
+  position: relative; flex: 1; min-height: 136px; display: flex; flex-direction: column;
+  padding: 20px 20px 0; border-top: 1px solid var(--linha);
+}
+/* A barra de rolagem fica fora da coluna das contagens; o respiro de baixo deixa a última tag fora do esmaecido. */
+.painel-lugar__lista {
+  flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px;
+  margin: 0 -14px 0 -8px; padding: 0 6px 24px 0; scrollbar-width: thin; scrollbar-color: var(--linha-forte) transparent;
+}
+.painel-lugar__lista > .linha { flex-shrink: 0; }
+/* A lista rola e cortaria o anel de foco por fora; ele entra na linha. */
+.painel-lugar__lista > .linha:focus-visible { outline-offset: -2px; }
+/* Esmaecido na borda de baixo: avisa que a lista continua. */
+.painel-lugar__tags:has(.painel-lugar__lista)::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 24px; pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--superficie));
+}
+.painel-lugar__rodape { flex-shrink: 0; padding: 8px 12px 12px; border-top: 1px solid var(--linha); }
+.painel-lugar .painel-lugar__acao--perigo,
+.painel-lugar .painel-lugar__acao--perigo:hover:not(:disabled),
+.painel-lugar__acao--perigo .linha__icone { color: var(--perigo); }
+.painel-lugar__nota { margin: 2px 8px 0; font-size: 12px; line-height: 18px; color: var(--tinta-3); }
+
 /* Menu do clique direito numa pasta da biblioteca: itens, cores, apelido e remoção. */
 .menu-pasta {
   position: fixed; z-index: 40; width: 264px; padding: 4px; background: var(--superficie); border-radius: 12px;
@@ -925,9 +1042,6 @@ button.chip--ativo, button.chip--ativo:hover { color: var(--tinta); background: 
 .cor-da-pasta:disabled { opacity: 0.5; cursor: default; }
 .cor-da-pasta--neutra { background: var(--pasta-fundo); color: var(--tinta-2); box-shadow: inset 0 0 0 1px var(--linha-forte); }
 .cor-da-pasta--neutra[aria-checked="true"] { box-shadow: inset 0 0 0 1px var(--linha-forte), 0 0 0 2px var(--superficie), 0 0 0 3px var(--tinta-3); }
-.painel__remover { margin: 0 -10px 8px; }
-.painel__mais { margin: 8px 0 0; }
-.propriedade__valor--numero { font-family: var(--mono); font-size: 12px; color: var(--tinta-2); }
 
 /* Árvore de pastas da lateral: seta, pasta, nome e contagem recursiva. */
 .arvore { display: flex; flex-direction: column; gap: 2px; }

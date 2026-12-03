@@ -190,6 +190,13 @@ describe("filtros", () => {
     expect(filtrarArquivos(docs, { comGrifos: false, leitura: "nao-lido" }, leitura)).toEqual([visao, adr10, adr2]);
     expect(filtrarArquivos(docs, { comGrifos: true, leitura: "em-andamento" }, leitura)).toEqual([]);
   });
+
+  it("filtra pela cor do grifo", () => {
+    const docs = arquivosAbaixo(todos, `${MB}/docs`);
+    expect(filtrarArquivos(docs, { comGrifos: false, leitura: "todos", cor: "amarelo" }, leitura)).toEqual([auth]);
+    expect(filtrarArquivos(docs, { comGrifos: false, leitura: "todos", cor: "rosa" }, leitura)).toEqual([]);
+    expect(filtrarArquivos(docs, { comGrifos: false, leitura: "todos", cor: null }, leitura)).toEqual(docs);
+  });
 });
 
 describe("ordenarArquivos", () => {

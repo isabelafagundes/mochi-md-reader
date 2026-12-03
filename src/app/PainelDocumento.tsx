@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from "rea
 import { PanelRight, Pencil, Plus, Trash2 } from "lucide-react";
 import type { Grifo } from "../nucleo/anotacoes";
 import { CORES, NOME_DA_COR, type Cor } from "../nucleo/cores";
-import { corDaTag, normalizarTag, type TagDoDocumento } from "../nucleo/tags";
+import { fundoDaTag, normalizarTag, type TagDoDocumento } from "../nucleo/tags";
 import { Amostra, Chip } from "./pecas";
 import type { PosicaoDoGrifo } from "./Conteudo";
 
@@ -184,7 +184,7 @@ function useMostrarInteiro(caixa: RefObject<HTMLElement | null>) {
  * Pop-up da nota, no mesmo molde do de tag. Ctrl+Enter ou "Salvar" gravam; Esc ou "Cancelar"
  * descartam. Clicar fora grava o que mudou, pra nenhuma nota escrita se perder num clique distraído.
  */
-function NovaNota({ inicial, aoSalvar, aoFechar }: { inicial: string; aoSalvar: (nota: string) => void; aoFechar: () => void }) {
+export function NovaNota({ inicial, aoSalvar, aoFechar }: { inicial: string; aoSalvar: (nota: string) => void; aoFechar: () => void }) {
   const [texto, setTexto] = useState(inicial);
   const caixa = useRef<HTMLDivElement>(null);
   useMostrarInteiro(caixa);
@@ -319,7 +319,7 @@ function NovaTag({ sugestoes, aoAdicionar, aoFechar }: { sugestoes: string[]; ao
   return (
     <div className="nova-tag" ref={caixa} role="dialog" aria-label="Nova tag">
       <label className="nova-tag__campo">
-        <span className="chip__ponto" style={{ background: tag ? `var(--tag-${corDaTag(tag)})` : "var(--linha-forte)" }} />
+        <span className="chip__ponto" style={{ background: tag ? fundoDaTag(tag) : "var(--linha-forte)" }} />
         <input
           autoFocus
           role="combobox"
@@ -375,7 +375,7 @@ function NovaTag({ sugestoes, aoAdicionar, aoFechar }: { sugestoes: string[]; ao
               onPointerEnter={() => setDestaque(i)}
               onClick={() => confirmar(s)}
             >
-              <span className="chip__ponto" style={{ background: `var(--tag-${corDaTag(s)})` }} />
+              <span className="chip__ponto" style={{ background: fundoDaTag(s) }} />
               {s}
             </div>
           ))}

@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { resolverAncora, type Intervalo } from "../nucleo/ancora";
 import type { Grifo } from "../nucleo/anotacoes";
-import { envolverIntervalo, intervaloDaRange, textoVisivel } from "../nucleo/dom";
+import { envolverIntervalo, intervaloDaRange, posicaoNoTexto, rangeDoIntervalo, recortarNaRaiz, textoVisivel } from "../nucleo/dom";
+import { BLOCOS_DE_TEXTO, filtrarSoGrifos, fraseEm } from "../nucleo/ferramentas";
 import { ehMarkdown, resolverRelativo } from "../nucleo/caminhos";
 import type { Plataforma } from "../plataforma";
 
@@ -9,6 +10,20 @@ export interface Selecao {
   intervalo: Intervalo;
   texto: string;
   retangulo: DOMRect;
+}
+
+/** O que aconteceu quando o botão do mouse soltou sobre o texto (as ferramentas agem aqui). */
+export interface Soltura {
+  /** O trecho arrastado, ou `null` num clique sem arrastar. */
+  selecao: Selecao | null;
+  /** Num clique sem arrastar fora de grifo e de link: a frase sob o cursor. */
+  frase: Selecao | null;
+  /** Grifos que o trecho arrastado toca. */
+  grifosTocados: string[];
+  /** Quantos cliques seguidos (2 no duplo clique). */
+  cliques: number;
+  /** Alt segurado: a ferramenta não age e a seleção fica como seleção comum. */
+  alt: boolean;
 }
 
 export interface PosicaoDoGrifo {
@@ -29,6 +44,10 @@ interface Props {
   /** Onde cada grifo caiu no texto. Os que não aparecem no mapa são órfãos. */
   aoPosicionar: (posicoes: Map<string, PosicaoDoGrifo>) => void;
   aoAbrirMarkdown: (caminho: string) => void;
+  /** Mouse solto depois de apertar dentro do texto. */
+  aoSoltar?: (s: Soltura) => void;
+  /** Esconde o que não tem grifo (ver `filtrarSoGrifos`). */
+  soGrifos?: boolean;
 }
 
 /**
@@ -37,7 +56,7 @@ interface Props {
  * e os grifos reaplicados, assim nunca sobra marca velha.
  */
 export function Conteudo(props: Props) {
-  const { html, caminho, grifos, grifoAtivo, plataforma } = props;
+  const { html, caminho, grifos, grifoAtivo, plataforma, soGrifos = false } = props;
   const raiz = useRef<HTMLElement>(null);
   const callbacks = useRef(props);
   callbacks.current = props;
@@ -65,25 +84,50 @@ export function Conteudo(props: Props) {
       });
       if (marcas.length) posicoes.set(g.id, { inicio: intervalo.inicio, secao: secaoAntes(el, marcas[0]) });
     }
+    if (soGrifos) filtrarSoGrifos(el);
     callbacks.current.aoPosicionar(posicoes);
-  }, [html, caminho, grifos, grifoAtivo, plataforma]);
+  }, [html, caminho, grifos, grifoAtivo, plataforma, soGrifos]);
 
   // Seleção feita com mouse ou teclado.
   useEffect(() => {
     const aoMudarSelecao = () => {
       const el = raiz.current;
-      const sel = document.getSelection();
-      if (!el || !sel || sel.rangeCount === 0 || sel.isCollapsed) return callbacks.current.aoSelecionar(null);
-      const range = sel.getRangeAt(0);
-      if (!el.contains(range.commonAncestorContainer)) return callbacks.current.aoSelecionar(null);
-      const texto = textoVisivel(el);
-      const bruto = intervaloDaRange(el, range);
-      const intervalo = bruto && aparar(texto, bruto);
-      if (!intervalo) return callbacks.current.aoSelecionar(null);
-      callbacks.current.aoSelecionar({ intervalo, texto, retangulo: range.getBoundingClientRect() });
+      callbacks.current.aoSelecionar(el && lerSelecao(el));
     };
     document.addEventListener("selectionchange", aoMudarSelecao);
     return () => document.removeEventListener("selectionchange", aoMudarSelecao);
+  }, []);
+
+  // As ferramentas agem quando o botão solta, com a seleção já completa. Só conta se o clique
+  // começou no texto ou na margem em volta dele (o papel, que contém o texto): quem grifa a
+  // primeira linha costuma começar o arrasto à esquerda dela. Soltar aqui depois de arrastar no
+  // painel não é com elas.
+  const apertouAqui = useRef(false);
+  useEffect(() => {
+    const aoApertar = (e: MouseEvent) => {
+      const el = raiz.current;
+      const alvo = e.target instanceof Node ? e.target : null;
+      apertouAqui.current = e.button === 0 && !!el && !!alvo && (el.contains(alvo) || alvo.contains(el));
+    };
+    document.addEventListener("mousedown", aoApertar);
+    return () => document.removeEventListener("mousedown", aoApertar);
+  }, []);
+  useEffect(() => {
+    const aoSoltar = (e: MouseEvent) => {
+      const el = raiz.current;
+      if (!apertouAqui.current || !el || e.button !== 0) return;
+      apertouAqui.current = false;
+      const selecao = lerSelecao(el);
+      const alvo = e.target instanceof Element ? e.target : null;
+      const range = selecao && recortarNaRaiz(el, document.getSelection()!.getRangeAt(0));
+      const grifosTocados = range
+        ? [...new Set([...el.querySelectorAll<HTMLElement>("mark[data-grifo]")].filter((m) => range.intersectsNode(m)).map((m) => m.dataset.grifo!))]
+        : [];
+      const frase = !selecao && alvo && !alvo.closest("mark[data-grifo], a[href]") ? fraseSobOClique(el, alvo) : null;
+      callbacks.current.aoSoltar?.({ selecao, frase, grifosTocados, cliques: e.detail, alt: e.altKey });
+    };
+    document.addEventListener("mouseup", aoSoltar);
+    return () => document.removeEventListener("mouseup", aoSoltar);
   }, []);
 
   const aoClicar = (e: React.MouseEvent) => {
@@ -111,7 +155,45 @@ export function Conteudo(props: Props) {
     }
   };
 
-  return <article ref={raiz} className="leitura" style={props.estilo as React.CSSProperties} onClick={aoClicar} />;
+  return (
+    <article
+      ref={raiz}
+      className={`leitura${soGrifos ? " leitura--so-grifos" : ""}`}
+      style={props.estilo as React.CSSProperties}
+      onClick={aoClicar}
+    />
+  );
+}
+
+/** A seleção atual, se estiver dentro do texto e tiver algo além de espaço. */
+function lerSelecao(el: HTMLElement): Selecao | null {
+  const sel = document.getSelection();
+  if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return null;
+  const range = recortarNaRaiz(el, sel.getRangeAt(0));
+  if (!range) return null;
+  const texto = textoVisivel(el);
+  const bruto = intervaloDaRange(el, range);
+  const intervalo = bruto && aparar(texto, bruto);
+  if (!intervalo) return null;
+  return { intervalo, texto, retangulo: range.getBoundingClientRect() };
+}
+
+/** A frase do bloco clicado onde o cursor caiu, pronta pra virar grifo. */
+function fraseSobOClique(el: HTMLElement, alvo: Element): Selecao | null {
+  const sel = document.getSelection();
+  const bloco = alvo.closest(BLOCOS_DE_TEXTO);
+  if (!sel || sel.rangeCount === 0 || !bloco || !el.contains(bloco)) return null;
+  const ponto = sel.getRangeAt(0);
+  const texto = textoVisivel(el);
+  const doBloco = el.ownerDocument.createRange();
+  doBloco.selectNodeContents(bloco);
+  const limites = intervaloDaRange(el, doBloco);
+  const pos = posicaoNoTexto(el, ponto.startContainer, ponto.startOffset);
+  if (!limites || pos === null || pos < limites.inicio || pos > limites.fim) return null;
+  const frase = fraseEm(texto.slice(limites.inicio, limites.fim), pos - limites.inicio);
+  if (!frase) return null;
+  const intervalo = { inicio: limites.inicio + frase.inicio, fim: limites.inicio + frase.fim };
+  return { intervalo, texto, retangulo: rangeDoIntervalo(el, intervalo).getBoundingClientRect() };
 }
 
 /** Tira espaços das pontas da seleção. */

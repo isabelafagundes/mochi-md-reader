@@ -1,18 +1,22 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronLeft, Copy, Folder, PanelRight, Search } from "lucide-react";
 import { criarAncora } from "../nucleo/ancora";
 import { adicionarGrifo, adicionarTag, atualizarGrifo, removerGrifo, removerTag, type Grifo } from "../nucleo/anotacoes";
 import { nomeDe, pastaDe } from "../nucleo/caminhos";
 import { alterarPreferencias, registrarLeitura } from "../nucleo/config";
 import { CORES, type Cor } from "../nucleo/cores";
+import { citacao } from "../nucleo/ferramentas";
 import { aumentarTamanho, diminuirTamanho, preferenciasPadrao, tamanhoPadrao, variaveisDeLeitura } from "../nucleo/preferencias";
 import { juntarTags } from "../nucleo/tags";
 import type { Plataforma } from "../plataforma";
 import { BarraGrifo } from "./BarraGrifo";
 import { BuscaNoDocumento } from "./BuscaNoDocumento";
 import { copiarTexto } from "./copiar";
-import { Conteudo, type PosicaoDoGrifo, type Selecao } from "./Conteudo";
-import { PainelDocumento, type FocoDoEditor } from "./PainelDocumento";
+import { Conteudo, type PosicaoDoGrifo, type Selecao, type Soltura } from "./Conteudo";
+import { corDoTema, cursorDaFerramenta } from "./cursores";
+import { CORES_INICIAIS, Ferramentas, pinta, type Ferramenta, type FerramentaQuePinta } from "./Ferramentas";
+import { NovaNota, PainelDocumento, type FocoDoEditor } from "./PainelDocumento";
+import { Regua } from "./Regua";
 import { Amostra } from "./pecas";
 import { alterarConfig, gravarConfigJa, loja, useConfig } from "./useConfig";
 import { useDocumento } from "./useDocumento";
@@ -33,7 +37,7 @@ const PALAVRAS_POR_MINUTO = 200;
 const ESPERA_PARA_REGISTRAR = 300;
 
 export function Leitura({ caminho, plataforma, aoAbrir, aoVoltar, rotuloVoltar = "Biblioteca", aoIrParaPasta }: Props) {
-  const { estado, alterarAnotacoes } = useDocumento(caminho);
+  const { estado, alterarAnotacoes, desfazer, refazer, podeDesfazer, podeRefazer } = useDocumento(caminho);
   const [selecao, setSelecao] = useState<Selecao | null>(null);
   const [ativo, setAtivo] = useState<{ id: string; retangulo: DOMRect | null } | null>(null);
   const [foco, setFoco] = useState<FocoDoEditor>(null);
@@ -46,6 +50,24 @@ export function Leitura({ caminho, plataforma, aoAbrir, aoVoltar, rotuloVoltar =
   // A última consulta volta quando a busca reabre, como no navegador.
   const consultaBusca = useRef("");
   const [copiado, setCopiado] = useState(false);
+
+  // Ferramentas (ver Ferramentas.tsx). Caneta, Tag e Nota têm cada uma a sua cor.
+  const [ferramenta, setFerramenta] = useState<Ferramenta>("selecao");
+  const [coresDasFerramentas, setCoresDasFerramentas] = useState<Record<FerramentaQuePinta, Cor>>(CORES_INICIAIS);
+  const [carimbo, setCarimbo] = useState<string | null>(null);
+  const [escolhendoCarimbo, setEscolhendoCarimbo] = useState(false);
+  const [soGrifos, setSoGrifos] = useState(false);
+  const [regua, setRegua] = useState(false);
+  // Nota aberta junto do trecho (ferramenta Nota), presa ao papel pra rolar com o texto.
+  const [notaSolta, setNotaSolta] = useState<{ id: string; topo: number; esquerda: number; acima: boolean } | null>(null);
+  // Com uma ferramenta ligada, Alt+arrastar seleciona do jeito comum e a barrinha aparece.
+  const [selecaoLivre, setSelecaoLivre] = useState(false);
+  const [citado, setCitado] = useState(false);
+  useEffect(() => {
+    if (!citado) return;
+    const t = setTimeout(() => setCitado(false), 1600);
+    return () => clearTimeout(t);
+  }, [citado]);
   // Copia o Markdown como está no disco agora, com frontmatter e tudo.
   const copiar = useCallback(async () => {
     try {
@@ -98,6 +120,8 @@ export function Leitura({ caminho, plataforma, aoAbrir, aoVoltar, rotuloVoltar =
   useEffect(() => {
     setSelecao(null);
     setAtivo(null);
+    setNotaSolta(null);
+    setSoGrifos(false);
     setBuscaAberta(false);
     restauradoPara.current = null;
     papel.current?.scrollTo({ top: 0, behavior: "instant" });
@@ -118,27 +142,35 @@ export function Leitura({ caminho, plataforma, aoAbrir, aoVoltar, rotuloVoltar =
     return () => window.removeEventListener("pagehide", aoSair);
   }, [registrar]);
 
-  const grifar = useCallback(
-    (cor: Cor, depois?: FocoDoEditor) => {
-      if (!selecao) return;
+  const novoGrifo = useCallback(
+    (trecho: Selecao, cor: Cor, tags: string[] = []) => {
       const grifo: Grifo = {
         id: crypto.randomUUID(),
         cor,
-        ancora: criarAncora(selecao.texto, selecao.intervalo.inicio, selecao.intervalo.fim),
-        tags: [],
+        ancora: criarAncora(trecho.texto, trecho.intervalo.inicio, trecho.intervalo.fim),
+        tags,
         nota: "",
         criadoEm: new Date().toISOString(),
       };
       alterarAnotacoes((a) => adicionarGrifo(a, grifo));
       document.getSelection()?.removeAllRanges();
       setSelecao(null);
+      return grifo;
+    },
+    [alterarAnotacoes],
+  );
+
+  const grifar = useCallback(
+    (cor: Cor, depois?: FocoDoEditor) => {
+      if (!selecao) return;
+      const grifo = novoGrifo(selecao, cor);
       if (depois) {
         setPainelAberto(true);
         setAtivo({ id: grifo.id, retangulo: null });
         setFoco(depois);
       }
     },
-    [selecao, alterarAnotacoes],
+    [selecao, novoGrifo],
   );
 
   const mudarGrifo = useCallback(
@@ -162,28 +194,183 @@ export function Leitura({ caminho, plataforma, aoAbrir, aoVoltar, rotuloVoltar =
     }
   }, []);
 
-  // Atalhos: 1 a 5 grifam a seleção ou trocam a cor do grifo ativo; Delete apaga; Esc solta.
+  /* ---------- Ferramentas ---------- */
+
+  const soGrifosAgora = useRef(soGrifos);
+  soGrifosAgora.current = soGrifos;
+  // Entrar em "só os grifos" lembra onde o texto estava; sair volta pra lá, ou pro grifo
+  // escolhido enquanto o filtro estava ligado.
+  // A posição é lida no clique, antes do filtro encolher o texto (e o navegador cortar a rolagem).
+  const rolagemAntesDoFiltro = useRef<{ caminho: string; topo: number } | null>(null);
+  const alternarSoGrifos = useCallback(() => {
+    if (!soGrifosAgora.current) rolagemAntesDoFiltro.current = { caminho: caminhoAtual.current, topo: papel.current?.scrollTop ?? 0 };
+    setSoGrifos(!soGrifosAgora.current);
+  }, []);
+
+  const soLeituraDoc = pronto?.soLeitura ?? false;
+  const ferramentaAtiva: Ferramenta = soLeituraDoc ? "selecao" : ferramenta;
+  // A cor com que a ferramenta ligada pinta (fora das que pintam, a da Caneta, pra seleção e cursor).
+  const corDaFerramenta = pinta(ferramentaAtiva) ? coresDasFerramentas[ferramentaAtiva] : coresDasFerramentas.caneta;
+  const mudarCorDaFerramenta = useCallback(
+    (cor: Cor) => {
+      if (pinta(ferramentaAtiva)) setCoresDasFerramentas((c) => ({ ...c, [ferramentaAtiva]: cor }));
+    },
+    [ferramentaAtiva],
+  );
+
+  const escolherFerramenta = useCallback((f: Ferramenta) => {
+    setFerramenta(f);
+    setAtivo(null);
+    if (f !== "tag") setEscolhendoCarimbo(false);
+  }, []);
+
+  /** Abre a nota do grifo junto do trecho, dentro do papel (rola com o texto). */
+  const abrirNotaSolta = useCallback((id: string, retangulo: DOMRect) => {
+    const el = papel.current;
+    if (!el) return;
+    const p = el.getBoundingClientRect();
+    // Perto do pé da janela o cartão abre pra cima do trecho.
+    const acima = retangulo.bottom + 240 > window.innerHeight;
+    const topo = (acima ? retangulo.top : retangulo.bottom) - p.top + el.scrollTop;
+    const esquerda = Math.max(16, Math.min(retangulo.left - p.left, p.width - 296));
+    setNotaSolta({ id, topo, esquerda, acima });
+  }, []);
+
+  const limparSelecao = useCallback(() => {
+    document.getSelection()?.removeAllRanges();
+    setSelecao(null);
+  }, []);
+
+  /** O que a ferramenta ligada faz com um trecho (arrastado ou a frase de um clique). */
+  const agirNoTrecho = useCallback(
+    (trecho: Selecao) => {
+      if (ferramentaAtiva === "caneta") novoGrifo(trecho, corDaFerramenta);
+      else if (ferramentaAtiva === "tag") {
+        if (!carimbo) {
+          setEscolhendoCarimbo(true);
+          return;
+        }
+        novoGrifo(trecho, corDaFerramenta, [carimbo]);
+      } else if (ferramentaAtiva === "nota") {
+        const grifo = novoGrifo(trecho, corDaFerramenta);
+        abrirNotaSolta(grifo.id, trecho.retangulo);
+      }
+    },
+    [ferramentaAtiva, corDaFerramenta, carimbo, novoGrifo, abrirNotaSolta],
+  );
+
+  // Clique sem arrastar vira a frase sob o cursor, mas só depois de um instante: se for o
+  // começo de um duplo clique (que seleciona uma palavra), quem age é a palavra.
+  const frasePendente = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const aoSoltar = useCallback(
+    (s: Soltura) => {
+      if (frasePendente.current) clearTimeout(frasePendente.current);
+      frasePendente.current = null;
+      if (ferramentaAtiva === "selecao") return;
+      if (s.alt) {
+        setSelecaoLivre(true);
+        return;
+      }
+      if (ferramentaAtiva === "borracha") {
+        if (s.selecao) {
+          const tocados = new Set(s.grifosTocados);
+          if (tocados.size) alterarAnotacoes((a) => ({ ...a, grifos: a.grifos.filter((g) => !tocados.has(g.id)) }));
+          limparSelecao();
+        }
+        return;
+      }
+      if (s.selecao) agirNoTrecho(s.selecao);
+      else if (s.frase && s.cliques === 1) {
+        const frase = s.frase;
+        frasePendente.current = setTimeout(() => {
+          frasePendente.current = null;
+          agirNoTrecho(frase);
+        }, 260);
+      }
+    },
+    [ferramentaAtiva, agirNoTrecho, alterarAnotacoes, limparSelecao],
+  );
+  useEffect(
+    () => () => {
+      if (frasePendente.current) clearTimeout(frasePendente.current);
+    },
+    [],
+  );
+
+  /** Clique num grifo que já existe: cada ferramenta faz o seu. */
+  const aoClicarGrifo = useCallback(
+    (id: string, retangulo: DOMRect) => {
+      if (ferramentaAtiva === "caneta") mudarGrifo(id, { cor: corDaFerramenta });
+      else if (ferramentaAtiva === "borracha") apagarGrifo(id);
+      else if (ferramentaAtiva === "nota") abrirNotaSolta(id, retangulo);
+      else if (ferramentaAtiva === "tag") {
+        if (!carimbo) return setEscolhendoCarimbo(true);
+        const g = grifos.find((x) => x.id === id);
+        if (g && !g.tags.includes(carimbo)) mudarGrifo(id, { tags: [...g.tags, carimbo] });
+      } else ativarGrifo(id, retangulo);
+    },
+    [ferramentaAtiva, corDaFerramenta, carimbo, grifos, mudarGrifo, apagarGrifo, abrirNotaSolta, ativarGrifo],
+  );
+
+  const titulo = pronto?.doc.titulo ?? nomeDe(caminho);
+  /** Copia a seleção (ou o grifo ativo) como citação em Markdown, com o arquivo de fonte. */
+  const citar = useCallback(async () => {
+    const doGrifo = grifos.find((g) => g.id === ativo?.id)?.ancora.exato;
+    const trecho = selecao ? (document.getSelection()?.toString() ?? "") : (doGrifo ?? "");
+    if (!trecho.trim()) return;
+    if (await copiarTexto(citacao(trecho, titulo, nomeDe(caminho)))) setCitado(true);
+  }, [grifos, ativo, selecao, titulo, caminho]);
+
+  // Atalhos: 1 a 5 grifam a seleção, trocam a cor do grifo ativo ou a da caneta; Delete apaga;
+  // letras ligam as ferramentas; Esc solta o que estiver ativo e, se não houver nada, volta
+  // pra Seleção. Ctrl+Z desfaz, Ctrl+Shift+Z ou Ctrl+Y refaz, Ctrl+Shift+C cita.
   useEffect(() => {
     const aoTeclar = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
       if ((e.target as HTMLElement).closest?.("input, textarea, [contenteditable]")) return;
+      const tecla = e.key.toLowerCase();
+      if (e.ctrlKey || e.metaKey) {
+        if (e.altKey) return;
+        if (tecla === "z" && !e.shiftKey) {
+          if (desfazer()) setAtivo(null);
+        } else if ((tecla === "z" && e.shiftKey) || tecla === "y") refazer();
+        else if (tecla === "c" && e.shiftKey) void citar();
+        else return;
+        e.preventDefault();
+        return;
+      }
+      if (e.altKey || e.repeat) return;
       const indice = Number(e.key) - 1;
       if (indice >= 0 && indice < CORES.length) {
         if (selecao) grifar(CORES[indice]);
         else if (ativo) mudarGrifo(ativo.id, { cor: CORES[indice] });
+        else if (pinta(ferramentaAtiva)) mudarCorDaFerramenta(CORES[indice]);
         else return;
         e.preventDefault();
       } else if ((e.key === "Delete" || e.key === "Backspace") && ativo && !selecao) {
         apagarGrifo(ativo.id);
         e.preventDefault();
       } else if (e.key === "Escape") {
-        setAtivo(null);
-        document.getSelection()?.removeAllRanges();
+        if (ativo || selecao) {
+          setAtivo(null);
+          document.getSelection()?.removeAllRanges();
+        } else if (escolhendoCarimbo) setEscolhendoCarimbo(false);
+        else escolherFerramenta("selecao");
+      } else if (!e.shiftKey && (tecla === "g" || tecla === "r")) {
+        if (tecla === "g") alternarSoGrifos();
+        else setRegua((v) => !v);
+        e.preventDefault();
+      } else if (!e.shiftKey && !soLeituraDoc) {
+        const porTecla: Record<string, Ferramenta> = { c: "caneta", b: "borracha", t: "tag", n: "nota" };
+        const f = porTecla[tecla];
+        if (!f) return;
+        escolherFerramenta(f);
+        if (f === "tag" && !carimbo) setEscolhendoCarimbo(true);
+        e.preventDefault();
       }
     };
     window.addEventListener("keydown", aoTeclar);
     return () => window.removeEventListener("keydown", aoTeclar);
-  }, [selecao, ativo, grifar, mudarGrifo, apagarGrifo]);
+  }, [selecao, ativo, grifar, mudarGrifo, apagarGrifo, desfazer, refazer, citar, ferramentaAtiva, escolherFerramenta, escolhendoCarimbo, carimbo, soLeituraDoc, alternarSoGrifos]);
 
   // Ctrl+F abre a busca, com o texto selecionado se for curto. Já aberta, só volta o foco pro campo.
   const abrirBusca = useCallback(() => {
@@ -229,10 +416,11 @@ export function Leitura({ caminho, plataforma, aoAbrir, aoVoltar, rotuloVoltar =
     return () => window.removeEventListener("keydown", aoTeclar);
   }, []);
 
-  // Progresso e seção atual, a partir da rolagem do papel.
+  // Progresso e seção atual, a partir da rolagem do papel. Em "só os grifos" o texto está
+  // encolhido: a rolagem não diz nada sobre a leitura e não é registrada.
   const aoRolar = useCallback(() => {
     const el = papel.current;
-    if (!el) return;
+    if (!el || soGrifosAgora.current) return;
     const maximo = el.scrollHeight - el.clientHeight;
     const progresso = maximo > 0 ? el.scrollTop / maximo : 1;
     // Seção atual: o último título que já passou do topo do papel. No fim do texto, o último
@@ -272,11 +460,43 @@ export function Leitura({ caminho, plataforma, aoAbrir, aoVoltar, rotuloVoltar =
     };
   }, [caminho, docDoCaminho, configCarregada, aoRolar]);
 
+  const primeiraVez = useRef(true);
+  useLayoutEffect(() => {
+    const el = papel.current;
+    if (primeiraVez.current || !el) {
+      primeiraVez.current = false;
+      return;
+    }
+    if (soGrifos) {
+      el.scrollTo({ top: 0, behavior: "instant" });
+      return;
+    }
+    // Trocar de arquivo também desliga o filtro; aí quem posiciona é a restauração normal.
+    const antes = rolagemAntesDoFiltro.current;
+    rolagemAntesDoFiltro.current = null;
+    if (antes?.caminho !== caminho) return;
+    const marca = ativo && el.querySelector(`mark[data-grifo="${ativo.id}"]`);
+    if (marca) {
+      marca.scrollIntoView({ block: "center", behavior: "instant" });
+      setAtivo((a) => (a ? { ...a, retangulo: null } : a));
+    } else el.scrollTo({ top: antes.topo, behavior: "instant" });
+    // Só reage à troca do filtro; o grifo ativo e o caminho são lidos na hora.
+  }, [soGrifos]);
+
   const tags = useMemo(() => (pronto ? juntarTags(pronto.doc.tagsDoFrontmatter, pronto.anotacoes.tags) : []), [pronto]);
   const palavras = useMemo(() => pronto?.doc.html.replace(/<[^>]+>/g, " ").split(/\s+/).filter(Boolean).length ?? 0, [pronto]);
   const minutosRestantes = Math.max(1, Math.ceil(((1 - rolagem.progresso) * palavras) / PALAVRAS_POR_MINUTO));
   const grifoAtivo = grifos.find((g) => g.id === ativo?.id);
-  const titulo = pronto?.doc.titulo ?? nomeDe(caminho);
+  // Tags que a ferramenta Tag sugere: as do documento e as dos grifos.
+  const sugestoesDeTag = useMemo(() => [...new Set([...tags.map((t) => t.nome), ...grifos.flatMap((g) => g.tags)])], [tags, grifos]);
+  const tema = preferencias.tema;
+  const cursor = useMemo(
+    () => cursorDaFerramenta(ferramentaAtiva, corDoTema(corDaFerramenta)),
+    // O tema muda a cor da ponta da caneta.
+    [ferramentaAtiva, corDaFerramenta, tema],
+  );
+  const grifoDaNota = notaSolta && grifos.find((g) => g.id === notaSolta.id);
+  const mostrarBarra = ferramentaAtiva === "selecao" || selecaoLivre;
   const titulosSumario = pronto?.doc.titulos.filter((t) => t.nivel >= 2 && t.nivel <= 4) ?? [];
 
   return (
@@ -344,6 +564,26 @@ export function Leitura({ caminho, plataforma, aoAbrir, aoVoltar, rotuloVoltar =
             </span>
             <span className="cabecalho__titulo">{titulo}</span>
             <div className="cabecalho__acoes">
+              <Ferramentas
+                ferramenta={ferramentaAtiva}
+                aoEscolher={escolherFerramenta}
+                cores={coresDasFerramentas}
+                aoMudarCor={mudarCorDaFerramenta}
+                carimbo={carimbo}
+                escolhendoCarimbo={escolhendoCarimbo}
+                aoEscolherCarimbo={setEscolhendoCarimbo}
+                aoMudarCarimbo={setCarimbo}
+                sugestoesDeTag={sugestoesDeTag}
+                soGrifos={soGrifos}
+                aoAlternarSoGrifos={alternarSoGrifos}
+                regua={regua}
+                aoAlternarRegua={() => setRegua((v) => !v)}
+                podeDesfazer={podeDesfazer}
+                podeRefazer={podeRefazer}
+                aoDesfazer={() => desfazer() && setAtivo(null)}
+                aoRefazer={refazer}
+                soLeitura={soLeituraDoc}
+              />
               {buscaAberta ? (
                 <BuscaNoDocumento
                   papel={papel}
@@ -383,8 +623,30 @@ export function Leitura({ caminho, plataforma, aoAbrir, aoVoltar, rotuloVoltar =
             <div className="aviso">As anotações deste arquivo foram salvas por uma versão mais nova do Mochi. Dá pra ler, mas não editar.</div>
           )}
 
-          <div className="papel" ref={papel} onScroll={aoRolar} tabIndex={-1}>
+          <div
+            className={`papel papel--${ferramentaAtiva}`}
+            ref={papel}
+            onScroll={aoRolar}
+            tabIndex={-1}
+            style={cursor ? ({ "--cursor-ferramenta": cursor, "--hl-caneta": `var(--hl-${corDaFerramenta})` } as React.CSSProperties) : undefined}
+          >
+            {regua && <Regua papel={papel} />}
+            {grifoDaNota && notaSolta && (
+              <div className={`nota-solta${notaSolta.acima ? " nota-solta--acima" : ""}`} style={{ top: notaSolta.topo, left: notaSolta.esquerda }}>
+                <NovaNota
+                  inicial={grifoDaNota.nota}
+                  aoSalvar={(nota) => {
+                    if (nota !== grifoDaNota.nota) mudarGrifo(grifoDaNota.id, { nota });
+                    setNotaSolta(null);
+                  }}
+                  aoFechar={() => setNotaSolta(null)}
+                />
+              </div>
+            )}
             <div className="papel__miolo">
+              {soGrifos && pronto && grifos.length === 0 && (
+                <p className="bloco__vazio resumo-vazio">Nenhum grifo neste arquivo ainda. Aperte G pra voltar ao texto inteiro.</p>
+              )}
               {estado.tipo === "carregando" && <p className="bloco__vazio">Abrindo…</p>}
               {estado.tipo === "erro" && <p className="bloco__vazio">Não consegui abrir este arquivo: {estado.mensagem}</p>}
               {pronto && (
@@ -398,8 +660,11 @@ export function Leitura({ caminho, plataforma, aoAbrir, aoVoltar, rotuloVoltar =
                   aoSelecionar={(s) => {
                     setSelecao(s);
                     if (s) setAtivo(null);
+                    else setSelecaoLivre(false);
                   }}
-                  aoClicarGrifo={(id, retangulo) => ativarGrifo(id, retangulo)}
+                  aoClicarGrifo={aoClicarGrifo}
+                  aoSoltar={aoSoltar}
+                  soGrifos={soGrifos}
                   aoPosicionar={setPosicoes}
                   aoAbrirMarkdown={aoAbrir}
                 />
@@ -426,12 +691,14 @@ export function Leitura({ caminho, plataforma, aoAbrir, aoVoltar, rotuloVoltar =
         )}
       </div>
 
-      {!pronto?.soLeitura && selecao && (
+      {!pronto?.soLeitura && selecao && mostrarBarra && (
         <BarraGrifo
           retangulo={selecao.retangulo}
           aoEscolherCor={(cor) => grifar(cor)}
           aoTag={() => grifar("amarelo", "tag")}
           aoNota={() => grifar("amarelo", "nota")}
+          aoCitar={() => void citar()}
+          citado={citado}
         />
       )}
       {!pronto?.soLeitura && !selecao && grifoAtivo && ativo?.retangulo && (
@@ -449,6 +716,8 @@ export function Leitura({ caminho, plataforma, aoAbrir, aoVoltar, rotuloVoltar =
             setAtivo({ id: grifoAtivo.id, retangulo: null });
             setFoco("nota");
           }}
+          aoCitar={() => void citar()}
+          citado={citado}
           aoApagar={() => apagarGrifo(grifoAtivo.id)}
         />
       )}

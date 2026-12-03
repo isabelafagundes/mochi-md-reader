@@ -1,6 +1,6 @@
 import { X } from "lucide-react";
 import type { Cor } from "../nucleo/cores";
-import { corDaTag, type TagDoDocumento } from "../nucleo/tags";
+import { fundoDaTag, type TagDoDocumento } from "../nucleo/tags";
 
 export function Marca({ tamanho = 24 }: { tamanho?: number }) {
   return (
@@ -34,14 +34,14 @@ export function Chip({ tag, aoRemover, aoClicar, ativo = false }: PropsDoChip) {
         title={ativo ? `Tirar o filtro por ${tag.nome}` : `Mostrar só os arquivos com ${tag.nome}`}
         onClick={aoClicar}
       >
-        <span className="chip__ponto" style={{ background: `var(--tag-${corDaTag(tag.nome)})` }} />
+        <span className="chip__ponto" style={{ background: fundoDaTag(tag.nome) }} />
         {tag.nome}
       </button>
     );
   }
   return (
     <span className={`chip${doFrontmatter ? " chip--frontmatter" : ""}`} title={doFrontmatter ? "Vem do frontmatter do arquivo" : undefined}>
-      <span className="chip__ponto" style={{ background: `var(--tag-${corDaTag(tag.nome)})` }} />
+      <span className="chip__ponto" style={{ background: fundoDaTag(tag.nome) }} />
       {tag.nome}
       {aoRemover && !doFrontmatter && (
         <button className="chip__remover" onClick={aoRemover} aria-label={`Remover a tag ${tag.nome}`}>

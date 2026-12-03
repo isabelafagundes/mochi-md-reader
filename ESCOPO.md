@@ -28,7 +28,16 @@ Fica para depois: KaTeX, Mermaid, wikilinks `[[assim]]` e callouts do Obsidian.
 
 - Cada grifo tem uma cor entre 5 marca-textos (amarelo, rosa, verde, azul, lilás), tags opcionais e uma nota curta opcional. A cor não tem significado fixo.
 - Selecionar texto abre uma barrinha flutuante com as 5 canetas, tag e nota. Teclas `1` a `5` grifam a seleção direto.
-- Clicar num grifo abre a mesma barrinha para trocar a cor, editar ou apagar.
+- Clicar num grifo abre a mesma barrinha para trocar a cor, editar ou apagar. A barrinha também tem "Citar", que copia o trecho como citação em Markdown com o arquivo de fonte (`Ctrl+Shift+C`).
+- Ferramentas no cabeçalho do documento. Cada uma fica ligada até voltar para Seleção com `Esc`, e o cursor mostra qual está ativa:
+  - **Seleção** (padrão): selecionar e escolher na barrinha.
+  - **Caneta** (`C`): o que você arrasta vira grifo na hora, na cor ativa (`1` a `5`). Um clique sem arrastar grifa a frase; num grifo, troca a cor dele.
+  - **Borracha** (`B`): clicar num grifo, ou arrastar por cima de vários, apaga.
+  - **Tag** (`T`): você escolhe uma tag uma vez e cada trecho marcado vira grifo com ela. Clicar num grifo acrescenta a tag.
+  - **Nota** (`N`): o trecho vira grifo e a nota abre ali mesmo, junto do texto.
+  - Com uma ferramenta ligada, `Alt` + arrastar seleciona do jeito comum.
+- Desfazer e refazer as anotações do documento aberto: `Ctrl+Z` e `Ctrl+Shift+Z` (ou `Ctrl+Y`).
+- Dois modos de ver: **só os grifos** (`G`) recolhe o texto aos trechos grifados e aos títulos das seções deles, com um "⋯" onde houve corte; a **régua** (`R`) esmaece tudo menos o bloco sob o mouse.
 - O grifo é um fundo pastel chapado com cantos levemente arredondados e continua legível no tema escuro. A barrinha de grifo é uma pílula escura.
 - Um painel lateral lista os grifos do documento. Clicar num deles leva até o trecho.
 - A âncora guarda o texto visível grifado, uns 30 caracteres antes e depois e uma posição aproximada (modelo W3C Web Annotation). Funciona igual para PDF, EPUB, HTML e `.txt` no futuro.
@@ -38,8 +47,9 @@ Fica para depois: KaTeX, Mermaid, wikilinks `[[assim]]` e callouts do Obsidian.
 
 - Tag de documento e tag de trecho usam o mesmo vocabulário. O campo sugere as tags que você já usou.
 - Filtrar a biblioteca por uma tag mostra os arquivos com ela no documento ou em algum grifo, indicando de onde veio.
+- O painel da direita também filtra a biblioteca pela cor do grifo, sozinha ou junto com uma tag. Esc solta os dois filtros.
 - Tags do frontmatter aparecem só para leitura, com visual um pouco diferente e sem botão de remover.
-- Cada tag vira um chip com uma bolinha colorida. A cor vem do nome e dá para trocar. Tags do frontmatter usam borda tracejada.
+- Cada tag vira um chip com uma bolinha colorida. A cor vem do nome, numa de três tintas próprias (ferrugem, petróleo e ardósia) que não se confundem com os cinco marca-textos, e dá para trocar. Tags do frontmatter usam borda tracejada.
 
 ## Onde os dados ficam
 

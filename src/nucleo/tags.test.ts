@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { corDaTag, juntarTags, normalizarTag } from "./tags";
-import { CORES } from "./cores";
+import { juntarTags, normalizarTag, tintaDaTag, TINTAS_DE_TAG } from "./tags";
 
 describe("normalizarTag", () => {
   it("tira #, espaços nas pontas e maiúsculas", () => {
@@ -37,9 +36,14 @@ describe("juntarTags", () => {
   });
 });
 
-describe("corDaTag", () => {
-  it("dá sempre a mesma cor pro mesmo nome", () => {
-    expect(corDaTag("cozinha")).toBe(corDaTag("cozinha"));
-    expect(CORES).toContain(corDaTag("cozinha"));
+describe("tintaDaTag", () => {
+  it("dá sempre a mesma tinta pro mesmo nome", () => {
+    expect(tintaDaTag("cozinha")).toBe(tintaDaTag("cozinha"));
+    expect(TINTAS_DE_TAG).toContain(tintaDaTag("cozinha"));
+  });
+
+  it("usa as três tintas", () => {
+    const nomes = ["comanda", "mesa", "pdv", "nfce", "fiscal", "estoque", "caixa", "pix", "tef"];
+    expect(new Set(nomes.map(tintaDaTag)).size).toBe(TINTAS_DE_TAG.length);
   });
 });

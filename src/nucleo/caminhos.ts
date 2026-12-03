@@ -35,3 +35,8 @@ export function pastaIgnorada(nome: string): boolean {
 export function juntar(pasta: string, nome: string): string {
   return `${pasta.replace(/\/+$/, "")}/${nome}`;
 }
+
+/** `/home/isa/notas/receitas` → `~/notas/receitas`. Só pra mostrar; copiar usa o caminho inteiro. */
+export function caminhoCurto(caminho: string): string {
+  return caminho.replace(/^\/home\/[^/]+(?=\/|$)/, "~");
+}

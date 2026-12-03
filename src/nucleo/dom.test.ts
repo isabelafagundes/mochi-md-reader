@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
-import { envolverIntervalo, intervaloDaRange, rangeDoIntervalo, rangesDosIntervalos, textoVisivel } from "./dom";
+import { envolverIntervalo, intervaloDaRange, rangeDoIntervalo, rangesDosIntervalos, recortarNaRaiz, textoVisivel } from "./dom";
 
 let raiz: HTMLElement;
 
@@ -112,5 +112,35 @@ describe("rangeDoIntervalo", () => {
     expect(ranges.map((r) => r.toString()).join("")).toBe("e".repeat(intervalos.length));
     ranges.forEach((r, k) => expect(intervaloDaRange(raiz, r)).toEqual(intervalos[k]));
     expect(() => rangeDoIntervalo(raiz, { inicio: 0, fim: texto.length + 1 })).toThrow(RangeError);
+  });
+});
+
+describe("recortarNaRaiz", () => {
+  it("guarda só o que cai dentro da raiz quando a seleção começa fora", () => {
+    document.body.innerHTML = `<div id="papel"><article id="r"><p>Lave os morangos.</p></article></div>`;
+    const papel = document.getElementById("papel")!;
+    const r = document.getElementById("r")!;
+    const range = document.createRange();
+    // Como no arrasto que começa na margem: o início fica no papel, antes do texto.
+    range.setStart(papel, 0);
+    range.setEnd(r.querySelector("p")!.firstChild!, 4);
+    const recortada = recortarNaRaiz(r, range)!;
+    expect(intervaloDaRange(r, recortada)).toEqual({ inicio: 0, fim: 4 });
+  });
+
+  it("recorta o fim que passa da raiz", () => {
+    document.body.innerHTML = `<div id="papel"><article id="r"><p>Lave os morangos.</p></article><p>fora</p></div>`;
+    const r = document.getElementById("r")!;
+    const range = document.createRange();
+    range.setStart(r.querySelector("p")!.firstChild!, 8);
+    range.setEnd(document.querySelector("#papel > p")!.firstChild!, 2);
+    expect(intervaloDaRange(r, recortarNaRaiz(r, range)!)).toEqual({ inicio: 8, fim: 17 });
+  });
+
+  it("devolve null quando a seleção não toca a raiz", () => {
+    document.body.innerHTML = `<article id="r"><p>Texto</p></article><aside><p>Painel</p></aside>`;
+    const range = document.createRange();
+    range.selectNodeContents(document.querySelector("aside p")!);
+    expect(recortarNaRaiz(document.getElementById("r")!, range)).toBeNull();
   });
 });

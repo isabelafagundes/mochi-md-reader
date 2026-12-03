@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ChevronRight, FileText, Library, Plus, Search, X } from "lucide-react";
-import type { Cor } from "../nucleo/cores";
+import { NOME_DA_COR, type Cor } from "../nucleo/cores";
 import {
-  contarLidos,
   corPredominante,
   filtrarPorTag,
   ordenarParaContinuar,
@@ -33,12 +32,12 @@ import {
   type VistaDaBiblioteca,
 } from "../nucleo/navegacao";
 import { nomeDe, pastaDe } from "../nucleo/caminhos";
-import { estaLido } from "../nucleo/config";
-import { corDaTag } from "../nucleo/tags";
+import { fundoDaTag } from "../nucleo/tags";
 import { progressoDoGuia } from "../nucleo/boasVindas";
 import { ArvoreDePastas } from "./ArvoreDePastas";
 import { copiarTexto } from "./copiar";
 import { MenuDaPasta, type MenuAberto } from "./MenuDaPasta";
+import { Amostra } from "./pecas";
 import { PainelDoLugar } from "./PainelDoLugar";
 import { SemPastas } from "./SemPastas";
 import { BarraDeFiltros, SeletorDeOrdem, TabelaDeArquivos } from "./TabelaDeArquivos";
@@ -122,31 +121,34 @@ export function Biblioteca({
   const tagsNaLateral = filtrarTags(tags, filtroTags);
   const aba = vista.abaLateral;
 
+  const resumo: ResumoPasta = useMemo(() => resumirPasta(lugar ?? "/", doLugar), [lugar, doLugar]);
+  // A cor só vale se o lugar tiver grifo dela (como a tag, que só vale se o lugar a tiver).
+  const corAtual = vista.cor && resumo.grifosPorCor[vista.cor] > 0 ? vista.cor : null;
+  const filtrando = tagAtual !== null || corAtual !== null;
+
   // Na raiz, a lista filtrada fica embaixo dos cartões das pastas. Quem liga o filtro pelo painel
   // da direita não via mudança nenhuma no meio, então a lista rola até ficar à vista.
   const secaoDeArquivos = useRef<HTMLElement>(null);
   const rolarAteArquivos = useRef(false);
   useEffect(() => {
-    if (!rolarAteArquivos.current || !tagAtual) return;
+    if (!rolarAteArquivos.current || !filtrando) return;
     rolarAteArquivos.current = false;
     const secao = secaoDeArquivos.current;
     if (!secao || secao.getBoundingClientRect().top < window.innerHeight - 120) return;
     const semMovimento = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     secao.scrollIntoView({ block: "start", behavior: semMovimento ? "auto" : "smooth" });
-  }, [tagAtual]);
-  const escolherTagNoPainel = (tag: string | null) => {
-    rolarAteArquivos.current = tag !== null;
-    mudar({ tag });
+  }, [tagAtual, corAtual, filtrando]);
+  const escolherNoPainel = (m: { tag: string | null } | { cor: Cor | null }) => {
+    rolarAteArquivos.current = Object.values(m)[0] !== null;
+    mudar(m);
   };
-
-  const resumo: ResumoPasta = useMemo(() => resumirPasta(lugar ?? "/", doLugar), [lugar, doLugar]);
   const subpastas = useMemo(
     () => (lugar ? (no?.filhos ?? []).map((f) => resumirPasta(f.caminho, arquivos)) : pastas.map((p) => resumirPasta(p, arquivos))),
     [lugar, no, pastas, arquivos],
   );
 
   // Tabela: arquivos do nível (ou de tudo abaixo), filtros, ordem e por fim a tag.
-  const filtros = { comGrifos: vista.comGrifos, leitura: vista.leitura };
+  const filtros = { comGrifos: vista.comGrifos, leitura: vista.leitura, cor: corAtual };
   const prepararLinhas = (base: ResumoArquivo[]): ResultadoDoFiltro[] => {
     const ordenados = ordenarArquivos(filtrarArquivos(base, filtros, leitura), vista.ordem, leitura);
     return tagAtual
@@ -159,7 +161,7 @@ export function Biblioteca({
   };
   const linhas = lugar
     ? prepararLinhas(vista.incluirSubpastas ? doLugar : arquivosDiretos(arquivos, lugar))
-    : tagAtual
+    : filtrando
       ? prepararLinhas(arquivos)
       : [];
   // Sem "Incluir subpastas", quantos arquivos apareceriam com ele ligado: o vazio oferece o atalho.
@@ -169,13 +171,13 @@ export function Biblioteca({
   const recentes = useMemo(() => continuarLendo(arquivos, leitura), [arquivos, leitura]);
   const avulsos = useMemo(() => arquivosAvulsos(leitura, pastas), [leitura, pastas]);
 
-  // A busca é sempre na biblioteca toda (com o filtro de tag, se houver), na ordem de "Continuar lendo".
+  // A busca é sempre na biblioteca toda (com os filtros de cor e de tag, se houver), na ordem de "Continuar lendo".
   const buscando = consulta.trim() !== "";
   const resultados = useMemo(() => {
     if (!buscando) return [];
-    const ordenados = ordenarParaContinuar(arquivos, leitura);
+    const ordenados = ordenarParaContinuar(arquivos, leitura).filter((a) => !corAtual || a.grifosPorCor[corAtual] > 0);
     return buscarNaBiblioteca(tagAtual ? filtrarPorTag(ordenados, tagAtual).map((r) => r.arquivo) : ordenados, consulta);
-  }, [buscando, arquivos, leitura, tagAtual, consulta]);
+  }, [buscando, arquivos, leitura, tagAtual, corAtual, consulta]);
 
   const totalGrifos = arquivos.reduce((s, a) => s + a.totalGrifos, 0);
   const passos = trilha(lugar, pastas, apelidos);
@@ -185,7 +187,7 @@ export function Biblioteca({
     if (pasta) ir(pasta.replace(/\/+$/, "") || "/");
   };
 
-  // "/" (ou Ctrl+F) vai pro campo de busca; Esc solta o filtro de tag; Backspace e Alt+← sobem um nível.
+  // "/" (ou Ctrl+F) vai pro campo de busca; Esc solta os filtros de tag e de cor; Backspace e Alt+← sobem um nível.
   useEffect(() => {
     const aoTeclar = (e: KeyboardEvent) => {
       const emCampo = (e.target as HTMLElement).closest?.("input, textarea, select, [contenteditable]");
@@ -196,7 +198,7 @@ export function Biblioteca({
         campoBusca.current.focus();
         campoBusca.current.select();
       } else if (e.key === "Escape") {
-        mudar({ tag: null });
+        mudar({ tag: null, cor: null });
       } else if (
         !emCampo &&
         lugar !== null &&
@@ -214,12 +216,12 @@ export function Biblioteca({
     <div className="app app--biblioteca">
       <nav className="lateral" aria-label="Navegação">
         <button
-          className={`linha${lugar === null && !tagAtual ? " linha--ativa" : ""}`}
+          className={`linha${lugar === null && !filtrando ? " linha--ativa" : ""}`}
           aria-current={lugar === null ? "location" : undefined}
           title="Início da biblioteca: pastas e o que você leu por último"
           onClick={() => {
-            // Volta pro começo de verdade: sem pasta, sem tag e sem busca.
-            mudar({ lugar: null, tag: null });
+            // Volta pro começo de verdade: sem pasta, sem filtro e sem busca.
+            mudar({ lugar: null, tag: null, cor: null });
             setConsulta("");
             centro.current?.scrollTo({ top: 0 });
           }}
@@ -240,7 +242,7 @@ export function Biblioteca({
             Tags <span className="linha__extra">{tags.length}</span>
             {/* Com a aba Pastas aberta, o ponto lembra que há uma tag filtrando o centro. */}
             {tagAtual && aba !== "tags" && (
-              <span className="ponto lateral__aviso-tag" role="img" aria-label={`Filtro de tag ativo: ${tagAtual}`} style={{ background: `var(--tag-${corDaTag(tagAtual)})` }} />
+              <span className="ponto lateral__aviso-tag" role="img" aria-label={`Filtro de tag ativo: ${tagAtual}`} style={{ background: fundoDaTag(tagAtual) }} />
             )}
           </button>
         </div>
@@ -291,7 +293,7 @@ export function Biblioteca({
                       onClick={() => mudar({ tag: tagAtual === t.nome ? null : t.nome })}
                     >
                       <span className="linha__icone">
-                        <span className="ponto" style={{ background: `var(--tag-${corDaTag(t.nome)})` }} />
+                        <span className="ponto" style={{ background: fundoDaTag(t.nome) }} />
                       </span>
                       <span className="linha__texto">{t.nome}</span>
                       <span className="linha__extra">{t.arquivos}</span>
@@ -410,7 +412,7 @@ export function Biblioteca({
                   <h2 className="biblioteca__rotulo">
                     Resultados na biblioteca
                     <span className="biblioteca__contagem">{plural(resultados.length, "arquivo")}</span>
-                    {tagAtual && <FiltroDeTag tag={tagAtual} aoLimpar={() => mudar({ tag: null })} />}
+                    <FiltrosAtivos cor={corAtual} tag={tagAtual} mudar={mudar} />
                   </h2>
                   {resultados.length === 0 ? (
                     <p className="bloco__vazio resultados__vazio">Nada encontrado pra “{consulta.trim()}”</p>
@@ -448,17 +450,17 @@ export function Biblioteca({
                     </section>
                   )}
 
-                  {lugar !== null || tagAtual ? (
+                  {lugar !== null || filtrando ? (
                     <section ref={secaoDeArquivos} className="biblioteca__secao biblioteca__secao--arquivos">
                       <div className="biblioteca__rotulo-com-acao">
                         <h2 className="biblioteca__rotulo">
-                          {lugar ? "Conteúdo" : "Arquivos com a tag"}
+                          {lugar ? "Conteúdo" : tagAtual && corAtual ? "Arquivos com" : tagAtual ? "Arquivos com a tag" : "Arquivos com grifo"}
                           <span className="biblioteca__contagem">
                             {lugar && pastasNaTabela.length
                               ? `${plural(pastasNaTabela.length, "pasta")} · ${plural(linhas.length, "arquivo")}`
                               : linhas.length}
                           </span>
-                          {tagAtual && <FiltroDeTag tag={tagAtual} aoLimpar={() => mudar({ tag: null })} />}
+                          <FiltrosAtivos cor={corAtual} tag={tagAtual} mudar={mudar} />
                         </h2>
                         <SeletorDeOrdem ordem={vista.ordem} aoMudar={(ordem) => mudar({ ordem })} />
                       </div>
@@ -524,7 +526,7 @@ export function Biblioteca({
                     </section>
                   )}
 
-                  {lugar === null && !tagAtual && avulsos.length > 0 && (
+                  {lugar === null && !filtrando && avulsos.length > 0 && (
                     <section className="biblioteca__secao">
                       <h2 className="biblioteca__rotulo">
                         Arquivos avulsos
@@ -551,9 +553,7 @@ export function Biblioteca({
 
             <PainelDoLugar
               titulo={lugar ? no!.nome : "Biblioteca"}
-              sub={lugar === null ? "biblioteca" : ehPastaDaBiblioteca ? "pasta" : "subpasta"}
               resumo={resumo}
-              lidos={lugar ? contarLidos(lugar, arquivos, leitura) : arquivos.filter((a) => estaLido(leitura[a.caminho])).length}
               tags={tags}
               caminho={lugar}
               totalPastas={pastas.length}
@@ -561,9 +561,13 @@ export function Biblioteca({
               aoRemover={ehPastaDaBiblioteca ? () => aoRemoverPasta(lugar) : null}
               cor={ehPastaDaBiblioteca ? (cores[lugar] ?? null) : undefined}
               aoMudarCor={ehPastaDaBiblioteca ? (cor) => aoMudarCorDaPasta(lugar, cor) : undefined}
+              aoCopiarCaminho={() => copiarTexto(lugar ?? "")}
+              aoMostrarNoSistema={() => lugar && aoMostrarNoSistema(lugar)}
               soLeitura={pronto.soLeitura}
+              corAtual={corAtual}
+              aoEscolherCor={(cor) => escolherNoPainel({ cor })}
               tagAtual={tagAtual}
-              aoEscolherTag={escolherTagNoPainel}
+              aoEscolherTag={(tag) => escolherNoPainel({ tag })}
             />
           </>
         )}
@@ -589,12 +593,24 @@ export function Biblioteca({
   );
 }
 
-function FiltroDeTag({ tag, aoLimpar }: { tag: string; aoLimpar: () => void }) {
+/** Os filtros ligados no rótulo da lista: a cor do grifo primeiro, depois a tag, cada um com o seu ×. */
+function FiltrosAtivos({ cor, tag, mudar }: { cor: Cor | null; tag: string | null; mudar: (m: Partial<VistaDaBiblioteca>) => void }) {
+  return (
+    <>
+      {cor && (
+        <Filtro marca={<Amostra cor={cor} largura={8} altura={12} />} nome={NOME_DA_COR[cor]} rotulo={`grifo ${NOME_DA_COR[cor].toLowerCase()}`} aoLimpar={() => mudar({ cor: null })} />
+      )}
+      {tag && <Filtro marca={<span className="ponto" style={{ background: fundoDaTag(tag) }} />} nome={tag} rotulo={`a tag ${tag}`} aoLimpar={() => mudar({ tag: null })} />}
+    </>
+  );
+}
+
+function Filtro({ marca, nome, rotulo, aoLimpar }: { marca: ReactNode; nome: string; rotulo: string; aoLimpar: () => void }) {
   return (
     <span className="filtro">
-      <span className="ponto" style={{ background: `var(--tag-${corDaTag(tag)})` }} />
-      {tag}
-      <button className="filtro__limpar" onClick={aoLimpar} aria-label="Limpar filtro" title="Limpar filtro · Esc">
+      {marca}
+      {nome}
+      <button className="filtro__limpar" onClick={aoLimpar} aria-label={`Tirar o filtro por ${rotulo}`} title="Tirar o filtro · Esc">
         <X size={12} strokeWidth={1.5} />
       </button>
     </span>
