@@ -433,21 +433,19 @@ export function Biblioteca({
               ) : (
                 <>
                   {lugar === null && subpastas.length > 0 && (
-                    <section className="biblioteca__secao">
-                      <h2 className="biblioteca__rotulo">Pastas</h2>
-                      <div className="pastas">
-                        {subpastas.map((r) => (
-                          <CartaoPasta
-                            key={r.pasta}
-                            resumo={r}
-                            nome={nomeDaRaiz(r.pasta, apelidos)}
-                            cor={cores[r.pasta] ?? null}
-                            aoEntrar={() => ir(r.pasta)}
-                            aoMenu={(x, y) => abrirMenu(r.pasta, x, y)}
-                          />
-                        ))}
-                      </div>
-                    </section>
+                    <SecaoDePastas
+                      pastas={subpastas}
+                      cartao={(r) => (
+                        <CartaoPasta
+                          key={r.pasta}
+                          resumo={r}
+                          nome={nomeDaRaiz(r.pasta, apelidos)}
+                          cor={cores[r.pasta] ?? null}
+                          aoEntrar={() => ir(r.pasta)}
+                          aoMenu={(x, y) => abrirMenu(r.pasta, x, y)}
+                        />
+                      )}
+                    />
                   )}
 
                   {lugar !== null || filtrando ? (
@@ -734,6 +732,56 @@ const FORMA_DO_ARO = (() => {
 })();
 
 /** A pasta: fundo e aba na cor, duas folhas saindo (uma com grifo) e a frente de vidro fosco com os dados. Clicar entra nela. */
+/** Largura mínima do cartão e espaço entre eles: os mesmos números do `.pastas` no CSS. */
+const CARTAO_MINIMO = 200;
+const ESPACO_ENTRE_CARTOES = 16;
+const LINHAS_DE_PASTAS = 2;
+
+/**
+ * Pastas da biblioteca. Mostra só as duas primeiras linhas da grade, pra muitas pastas não
+ * empurrarem o "Continuar lendo" pra fora da tela; "Ver todas" abre o resto.
+ */
+function SecaoDePastas({ pastas, cartao }: { pastas: ResumoPasta[]; cartao: (r: ResumoPasta) => ReactNode }) {
+  const grade = useRef<HTMLDivElement>(null);
+  const [colunas, setColunas] = useState(0);
+  const [todas, setTodas] = useState(false);
+
+  // Conta as colunas como o `repeat(auto-fill, minmax(200px, 1fr))` conta.
+  useEffect(() => {
+    const el = grade.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const medir = () =>
+      setColunas(Math.max(1, Math.floor((el.clientWidth + ESPACO_ENTRE_CARTOES) / (CARTAO_MINIMO + ESPACO_ENTRE_CARTOES))));
+    medir();
+    const obs = new ResizeObserver(medir);
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, []);
+
+  const limite = colunas * LINHAS_DE_PASTAS;
+  const cabeTudo = colunas === 0 || pastas.length <= limite;
+  const visiveis = todas || cabeTudo ? pastas : pastas.slice(0, limite);
+
+  return (
+    <section className="biblioteca__secao">
+      <div className="biblioteca__rotulo-com-acao biblioteca__rotulo-com-acao--pastas">
+        <h2 className="biblioteca__rotulo">
+          Pastas
+          {!cabeTudo && <span className="biblioteca__contagem">{pastas.length}</span>}
+        </h2>
+        {!cabeTudo && (
+          <button className="botao-texto" aria-expanded={todas} onClick={() => setTodas((t) => !t)}>
+            {todas ? "Mostrar menos" : "Ver todas"}
+          </button>
+        )}
+      </div>
+      <div className="pastas" ref={grade}>
+        {visiveis.map(cartao)}
+      </div>
+    </section>
+  );
+}
+
 function CartaoPasta({
   resumo,
   nome,

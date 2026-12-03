@@ -1079,6 +1079,8 @@ button.chip--ativo, button.chip--ativo:hover { color: var(--tinta); background: 
 .filtros__estado .segmentos__opcao { flex: none; padding: 0 10px; white-space: nowrap; }
 .biblioteca__rotulo-com-acao { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
 .biblioteca__rotulo-com-acao .biblioteca__rotulo { flex: 1; min-width: 0; margin: 0; }
+.biblioteca__rotulo-com-acao--pastas { margin-bottom: 12px; }
+.biblioteca__rotulo-com-acao--pastas .botao-texto { margin-right: -10px; }
 .ordem { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; font-size: 13px; color: var(--tinta-3); }
 /* Seletor próprio (no lugar do <select>, que no Linux abre a lista do GTK). */
 .seletor { position: relative; }
