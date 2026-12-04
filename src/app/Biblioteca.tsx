@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ChevronRight, FileText, Library, Plus, Search, X } from "lucide-react";
+import { ChevronRight, FileText, Library, LoaderCircle, Plus, Search, X } from "lucide-react";
 import { NOME_DA_COR, type Cor } from "../nucleo/cores";
 import {
   corPredominante,
@@ -31,7 +31,7 @@ import {
   trilha,
   type VistaDaBiblioteca,
 } from "../nucleo/navegacao";
-import { nomeDe, pastaDe } from "../nucleo/caminhos";
+import { nativo, nomeDe, pastaDe } from "../nucleo/caminhos";
 import { fundoDaTag } from "../nucleo/tags";
 import { progressoDoGuia } from "../nucleo/boasVindas";
 import { ArvoreDePastas } from "./ArvoreDePastas";
@@ -41,7 +41,7 @@ import { Amostra } from "./pecas";
 import { PainelDoLugar } from "./PainelDoLugar";
 import { SemPastas } from "./SemPastas";
 import { BarraDeFiltros, SeletorDeOrdem, TabelaDeArquivos } from "./TabelaDeArquivos";
-import type { EstadoBiblioteca } from "./useBiblioteca";
+import type { EstadoBiblioteca, PastaLendo } from "./useBiblioteca";
 
 interface Props {
   estado: EstadoBiblioteca;
@@ -84,6 +84,7 @@ export function Biblioteca({
   const centro = useRef<HTMLElement>(null);
 
   const pronto = estado.tipo === "pronto" ? estado : null;
+  const lendo = estado.lendo;
   const pastas = useMemo(() => pronto?.config.pastas ?? [], [pronto]);
   const arquivos = useMemo(() => pronto?.arquivos ?? [], [pronto]);
   const leitura = useMemo(() => pronto?.config.leitura ?? {}, [pronto]);
@@ -251,6 +252,16 @@ export function Biblioteca({
           {aba === "pastas" ? (
             <div className="lateral__lista">
               <ArvoreDePastas arvore={arvore} lugar={lugar} abertos={abertos} cores={cores} aoAlternar={alternar} aoIr={ir} aoMenu={abrirMenu} />
+              {pronto &&
+                lendo.map((l) => (
+                  <div key={l.pasta} className="linha linha--muda linha--importando" role="status" title={`Importando ${l.pasta}`}>
+                    <span className="linha__icone">
+                      <LoaderCircle className="girando" size={16} strokeWidth={1.5} aria-hidden />
+                    </span>
+                    <span className="linha__texto">{nomeDaRaiz(l.pasta, apelidos)}</span>
+                    <span className="linha__extra">{l.arquivos > 0 ? l.arquivos : "…"}</span>
+                  </div>
+                ))}
               <button className="linha linha--muda" onClick={() => void adicionar()} disabled={pronto?.soLeitura}>
                 <span className="linha__icone">
                   <Plus size={16} strokeWidth={1.5} />
@@ -314,9 +325,12 @@ export function Biblioteca({
       <div className="cartao">
         {!pronto ? (
           <main className="centro">
-            <p className="bloco__vazio biblioteca__carregando">Abrindo a biblioteca…</p>
+            <p className="bloco__vazio biblioteca__carregando" role="status">
+              Abrindo a biblioteca…
+              {lendo.some((l) => l.arquivos > 0) && ` ${plural(lendo.reduce((s, l) => s + l.arquivos, 0), "arquivo")} lidos`}
+            </p>
           </main>
-        ) : pastas.length === 0 ? (
+        ) : pastas.length === 0 && lendo.length === 0 ? (
           <main className="centro">
             {pronto.soLeitura && <AvisoSoLeitura />}
             <SemPastas
@@ -432,9 +446,12 @@ export function Biblioteca({
                 </section>
               ) : (
                 <>
-                  {lugar === null && subpastas.length > 0 && (
+                  {lugar === null && (subpastas.length > 0 || lendo.length > 0) && (
                     <SecaoDePastas
                       pastas={subpastas}
+                      importando={lendo.map((l) => (
+                        <CartaoImportando key={l.pasta} lendo={l} nome={nomeDaRaiz(l.pasta, apelidos)} cor={cores[l.pasta] ?? null} />
+                      ))}
                       cartao={(r) => (
                         <CartaoPasta
                           key={r.pasta}
@@ -559,7 +576,7 @@ export function Biblioteca({
               aoRemover={ehPastaDaBiblioteca ? () => aoRemoverPasta(lugar) : null}
               cor={ehPastaDaBiblioteca ? (cores[lugar] ?? null) : undefined}
               aoMudarCor={ehPastaDaBiblioteca ? (cor) => aoMudarCorDaPasta(lugar, cor) : undefined}
-              aoCopiarCaminho={() => copiarTexto(lugar ?? "")}
+              aoCopiarCaminho={() => copiarTexto(nativo(lugar ?? ""))}
               aoMostrarNoSistema={() => lugar && aoMostrarNoSistema(lugar)}
               soLeitura={pronto.soLeitura}
               corAtual={corAtual}
@@ -583,7 +600,7 @@ export function Biblioteca({
           aoMudarCor={(cor) => aoMudarCorDaPasta(menu.pasta, cor)}
           aoMudarApelido={(apelido) => aoMudarApelidoDaPasta(menu.pasta, apelido)}
           aoMostrarNoSistema={() => aoMostrarNoSistema(menu.pasta)}
-          aoCopiarCaminho={() => void copiarTexto(menu.pasta)}
+          aoCopiarCaminho={() => void copiarTexto(nativo(menu.pasta))}
           aoRemover={() => aoRemoverPasta(menu.pasta)}
         />
       )}
@@ -741,7 +758,16 @@ const LINHAS_DE_PASTAS = 2;
  * Pastas da biblioteca. Mostra só as duas primeiras linhas da grade, pra muitas pastas não
  * empurrarem o "Continuar lendo" pra fora da tela; "Ver todas" abre o resto.
  */
-function SecaoDePastas({ pastas, cartao }: { pastas: ResumoPasta[]; cartao: (r: ResumoPasta) => ReactNode }) {
+function SecaoDePastas({
+  pastas,
+  cartao,
+  importando,
+}: {
+  pastas: ResumoPasta[];
+  cartao: (r: ResumoPasta) => ReactNode;
+  /** Cartões das pastas ainda sendo importadas: vêm primeiro, pra aparecerem mesmo com a grade recolhida. */
+  importando: ReactNode[];
+}) {
   const grade = useRef<HTMLDivElement>(null);
   const [colunas, setColunas] = useState(0);
   const [todas, setTodas] = useState(false);
@@ -758,16 +784,17 @@ function SecaoDePastas({ pastas, cartao }: { pastas: ResumoPasta[]; cartao: (r: 
     return () => obs.disconnect();
   }, []);
 
+  const cartoes = [...importando, ...pastas.map(cartao)];
   const limite = colunas * LINHAS_DE_PASTAS;
-  const cabeTudo = colunas === 0 || pastas.length <= limite;
-  const visiveis = todas || cabeTudo ? pastas : pastas.slice(0, limite);
+  const cabeTudo = colunas === 0 || cartoes.length <= limite;
+  const visiveis = todas || cabeTudo ? cartoes : cartoes.slice(0, limite);
 
   return (
     <section className="biblioteca__secao">
       <div className="biblioteca__rotulo-com-acao biblioteca__rotulo-com-acao--pastas">
         <h2 className="biblioteca__rotulo">
           Pastas
-          {!cabeTudo && <span className="biblioteca__contagem">{pastas.length}</span>}
+          {!cabeTudo && <span className="biblioteca__contagem">{cartoes.length}</span>}
         </h2>
         {!cabeTudo && (
           <button className="botao-texto" aria-expanded={todas} onClick={() => setTodas((t) => !t)}>
@@ -776,7 +803,7 @@ function SecaoDePastas({ pastas, cartao }: { pastas: ResumoPasta[]; cartao: (r: 
         )}
       </div>
       <div className="pastas" ref={grade}>
-        {visiveis.map(cartao)}
+        {visiveis}
       </div>
     </section>
   );
@@ -827,5 +854,38 @@ function CartaoPasta({
       </span>
       <span className="pasta__aro" style={{ clipPath: FORMA_DO_ARO }} />
     </button>
+  );
+}
+
+/** Pasta que acabou de entrar e ainda está sendo lida: o mesmo cartão, com as folhas entrando e a contagem subindo. */
+function CartaoImportando({ lendo, nome, cor }: { lendo: PastaLendo; nome: string; cor: Cor | null }) {
+  return (
+    <div
+      className={`pasta pasta--importando${cor ? " pasta--colorida" : ""}`}
+      style={cor ? ({ "--cor-pasta": `var(--tag-${cor})` } as CSSProperties) : undefined}
+      role="status"
+      aria-busy
+      title={`Importando ${lendo.pasta}`}
+    >
+      <span className="pasta__aba" />
+      <span className="pasta__fundo" />
+      <span className="pasta__folha pasta__folha--tras">
+        <span className="pasta__risco" style={{ width: "64%" }} />
+        <span className="pasta__risco" style={{ width: "78%" }} />
+      </span>
+      <span className="pasta__folha">
+        <span className="pasta__risco" style={{ width: "58%" }} />
+        <span className="pasta__risco" style={{ width: "72%" }} />
+        <span className="pasta__risco" style={{ width: "44%" }} />
+      </span>
+      <span className="pasta__frente" style={{ clipPath: FORMA_DA_FRENTE }}>
+        <span className="pasta__nome">{nome}</span>
+        <span className="pasta__meta pasta__meta--importando">
+          <LoaderCircle className="girando" size={13} strokeWidth={1.75} aria-hidden />
+          Importando… {lendo.arquivos > 0 && plural(lendo.arquivos, "arquivo")}
+        </span>
+      </span>
+      <span className="pasta__aro" style={{ clipPath: FORMA_DO_ARO }} />
+    </div>
   );
 }

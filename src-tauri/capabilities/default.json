@@ -1,22 +1,22 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permissões da janela principal: ler .md da home, escrever só em .mochi/ e ~/.config/mochi/",
+  "description": "Permissões da janela principal: ler .md em qualquer pasta, escrever só em .mochi/ e na pasta de config do Mochi",
   "windows": ["main"],
   "permissions": [
     "core:default",
     "dialog:default",
     "opener:default",
-    { "identifier": "opener:allow-open-path", "allow": [{ "path": "$HOME/**" }] },
+    { "identifier": "opener:allow-open-path", "allow": [{ "path": "**" }] },
     "fs:default",
-    { "identifier": "fs:allow-read-text-file", "allow": [{ "path": "$HOME/**" }] },
-    { "identifier": "fs:allow-read-dir", "allow": [{ "path": "$HOME/**" }] },
-    { "identifier": "fs:allow-exists", "allow": [{ "path": "$HOME/**" }] },
-    { "identifier": "fs:allow-stat", "allow": [{ "path": "$HOME/**" }] },
-    { "identifier": "fs:allow-watch", "allow": [{ "path": "$HOME/**" }] },
+    { "identifier": "fs:allow-read-text-file", "allow": [{ "path": "**" }] },
+    { "identifier": "fs:allow-read-dir", "allow": [{ "path": "**" }] },
+    { "identifier": "fs:allow-exists", "allow": [{ "path": "**" }] },
+    { "identifier": "fs:allow-stat", "allow": [{ "path": "**" }] },
+    { "identifier": "fs:allow-watch", "allow": [{ "path": "**" }] },
     "fs:allow-unwatch",
-    { "identifier": "fs:allow-write-text-file", "allow": [{ "path": "$HOME/**/.mochi/**" }, { "path": "$HOME/.config/mochi/**" }] },
-    { "identifier": "fs:allow-mkdir", "allow": [{ "path": "$HOME/**/.mochi" }, { "path": "$HOME/.config/mochi" }, { "path": "$HOME/.config/mochi/**" }] },
-    { "identifier": "fs:allow-rename", "allow": [{ "path": "$HOME/**/.mochi/**" }, { "path": "$HOME/.config/mochi/**" }] }
+    { "identifier": "fs:allow-write-text-file", "allow": [{ "path": "**/.mochi/**" }, { "path": "$CONFIG/mochi/**" }] },
+    { "identifier": "fs:allow-mkdir", "allow": [{ "path": "**/.mochi" }, { "path": "$CONFIG/mochi" }, { "path": "$CONFIG/mochi/**" }] },
+    { "identifier": "fs:allow-rename", "allow": [{ "path": "**/.mochi/**" }, { "path": "$CONFIG/mochi/**" }] }
   ]
 }

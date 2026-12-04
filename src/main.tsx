@@ -22,6 +22,9 @@ import "@fontsource/atkinson-hyperlegible/400-italic.css";
 import "@fontsource/atkinson-hyperlegible/700.css";
 import "./estilo/global.css";
 import App from "./App";
+import { instalarRegistroDeErros } from "./plataforma/registro";
+
+instalarRegistroDeErros();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>

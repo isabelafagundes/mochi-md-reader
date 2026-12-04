@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { plataforma, type Plataforma } from "../plataforma";
-import { caminhoDasAnotacoes, lerAnotacoes, type Anotacoes } from "../nucleo/anotacoes";
+import { plataforma, type ArquivoLido } from "../plataforma";
+import { lerAnotacoes, type Anotacoes } from "../nucleo/anotacoes";
 import { resumirArquivo, type ResumoArquivo } from "../nucleo/biblioteca";
 import {
   adicionarPasta as adicionarNaConfig,
@@ -10,92 +10,148 @@ import {
   type Config,
 } from "../nucleo/config";
 import type { Cor } from "../nucleo/cores";
+import { registrar } from "../plataforma/registro";
 import { alterarConfig, gravarConfigJa, useConfig } from "./useConfig";
 
+/** Pasta que entrou na biblioteca e ainda está sendo lida. */
+export interface PastaLendo {
+  pasta: string;
+  /** Quantos Markdown já foram lidos. */
+  arquivos: number;
+}
+
 export type EstadoBiblioteca =
-  | { tipo: "carregando" }
+  | { tipo: "carregando"; lendo: PastaLendo[] }
   | {
       tipo: "pronto";
-      /** A config atual (pastas já listadas, leitura sempre a mais recente). */
+      /** A config atual, mas só com as pastas já lidas (leitura sempre a mais recente). */
       config: Config;
       /** Todos os arquivos das pastas, sem repetir (pastas podem estar uma dentro da outra). */
       arquivos: ResumoArquivo[];
       /** Pastas da config que não deu pra ler (apagadas, sem permissão). */
       pastasComErro: string[];
+      /** Pastas que acabaram de entrar e ainda estão sendo lidas: ficam fora de `config.pastas`. */
+      lendo: PastaLendo[];
       /** Config de uma versão mais nova: a biblioteca mostra, mas não grava. */
       soLeitura: boolean;
     };
 
-interface Listagem {
-  pastas: string[];
-  arquivos: ResumoArquivo[];
-  pastasComErro: string[];
-}
+const NENHUMA: PastaLendo[] = [];
+
+type Lida = { tipo: "ok"; arquivos: ResumoArquivo[] } | { tipo: "erro" };
 
 /**
- * Lista os Markdown de cada pasta da config e monta o resumo de cada arquivo (cabeçalho e
- * anotações). A config vem de `useConfig`, a mesma que a leitura usa. Nada aqui escreve na
- * pasta dos arquivos: só a config é gravada.
+ * Lê os Markdown de cada pasta da config e monta o resumo de cada arquivo (cabeçalho e
+ * anotações). Cada pasta é lida e guardada à parte: adicionar uma pasta lê só ela. A config vem
+ * de `useConfig`, a mesma que a leitura usa. Nada aqui escreve na pasta dos arquivos: só a
+ * config é gravada.
  */
 export function useBiblioteca() {
   const estadoConfig = useConfig();
-  const [listagem, setListagem] = useState<Listagem | null>(null);
-  const geracao = useRef(0);
+  const [lidas, setLidas] = useState<ReadonlyMap<string, Lida>>(new Map());
+  /** Pastas sendo lidas agora, com quantos arquivos já leram. */
+  const [lendo, setLendo] = useState<ReadonlyMap<string, number>>(new Map());
+  /** Último pedido de cada pasta: resposta de pedido antigo (pasta removida, relida) é descartada. */
+  const pedidos = useRef(new Map<string, number>());
 
   const config = estadoConfig.tipo === "pronto" ? estadoConfig.config : null;
   const pastas = config?.pastas;
-
-  const listar = useCallback(async (pastas: string[]) => {
-    const minha = ++geracao.current;
-    const p = await plataforma();
-    const pastasComErro: string[] = [];
-    const listas = await Promise.all(
-      pastas.map(async (pasta) => {
-        try {
-          return await p.listarMarkdown(pasta);
-        } catch (e) {
-          console.error(`Não consegui listar ${pasta}`, e);
-          pastasComErro.push(pasta);
-          return [];
-        }
-      }),
-    );
-    const unicos = new Map(listas.flat().map((a) => [a.caminho, a]));
-    const resumos = await Promise.all([...unicos.values()].map((a) => resumir(p, a.caminho, a.modificadoEm)));
-    if (minha !== geracao.current) return;
-    setListagem({
-      pastas,
-      arquivos: resumos.filter((r): r is ResumoArquivo => r !== null),
-      pastasComErro: pastas.filter((c) => pastasComErro.includes(c)),
-    });
-  }, []);
-
-  // Lista de novo quando as pastas mudam. Mudanças só na leitura não relistam nada.
-  useEffect(() => {
-    if (pastas) void listar(pastas);
-  }, [pastas, listar]);
-
   const pastasAtuais = useRef(pastas);
   pastasAtuais.current = pastas;
+  const lidasAtuais = useRef(lidas);
+  lidasAtuais.current = lidas;
+
+  const contador = useRef(0);
+  const ler = useCallback(async (pastas: readonly string[]) => {
+    if (pastas.length === 0) return;
+    // Os pedidos são marcados antes de qualquer espera, pra o efeito não pedir a mesma pasta duas vezes.
+    const meus = pastas.map((pasta) => {
+      const pedido = ++contador.current;
+      pedidos.current.set(pasta, pedido);
+      return { pasta, atual: () => pedidos.current.get(pasta) === pedido };
+    });
+    setLendo((m) => new Map([...m, ...pastas.map((c) => [c, 0] as const)]));
+    const inicio = performance.now();
+    registrar(`biblioteca: lendo ${pastas.length} pastas ${JSON.stringify(pastas)}`);
+    const p = await plataforma();
+    await Promise.all(
+      meus.map(async ({ pasta, atual }) => {
+        let lida: Lida;
+        try {
+          const arquivos = await p.lerPasta(pasta, (n) => {
+            if (atual()) setLendo((m) => (m.has(pasta) ? new Map(m).set(pasta, n) : m));
+          });
+          lida = { tipo: "ok", arquivos: arquivos.map(resumir) };
+        } catch (e) {
+          console.error(`Não consegui listar ${pasta}`, e);
+          lida = { tipo: "erro" };
+        }
+        if (!atual()) {
+          registrar(`biblioteca: leitura de ${pasta} descartada (a pasta saiu ou foi relida)`);
+          return;
+        }
+        setLendo((m) => {
+          const novo = new Map(m);
+          novo.delete(pasta);
+          return novo;
+        });
+        setLidas((m) => new Map(m).set(pasta, lida));
+      }),
+    );
+    registrar(`biblioteca: ${pastas.length} pastas lidas em ${Math.round(performance.now() - inicio)} ms`);
+  }, []);
+
+  // Lê as pastas que entraram e esquece as que saíram. Mudanças só na leitura não releem nada.
+  useEffect(() => {
+    if (!pastas) return;
+    const saiu = (c: string) => !pastas.includes(c);
+    for (const c of pedidos.current.keys()) if (saiu(c)) pedidos.current.delete(c);
+    setLidas((m) => ([...m.keys()].some(saiu) ? new Map([...m].filter(([c]) => !saiu(c))) : m));
+    setLendo((m) => ([...m.keys()].some(saiu) ? new Map([...m].filter(([c]) => !saiu(c))) : m));
+    void ler(pastas.filter((c) => !lidasAtuais.current.has(c) && !pedidos.current.has(c)));
+  }, [pastas, ler]);
 
   /** Relê os arquivos das pastas (os grifos podem ter mudado durante a leitura). */
   const recarregar = useCallback(async () => {
-    if (pastasAtuais.current) await listar(pastasAtuais.current);
-  }, [listar]);
+    if (pastasAtuais.current) await ler(pastasAtuais.current);
+  }, [ler]);
 
-  // As pastas mostradas são as da última listagem, pra uma pasta nova não aparecer vazia
-  // enquanto os arquivos dela ainda estão sendo lidos.
-  const estado: EstadoBiblioteca = useMemo(() => {
-    if (estadoConfig.tipo !== "pronto" || !listagem) return { tipo: "carregando" };
+  // Na primeira abertura, a biblioteca espera todas as pastas (pra voltar à pasta onde estava).
+  // Depois, pasta nova aparece como "lendo" e entra quando termina, sem esconder as outras.
+  const [jaAbriu, setJaAbriu] = useState(false);
+  const todasLidas = pastas !== undefined && pastas.every((c) => lidas.has(c));
+  useEffect(() => {
+    if (todasLidas) setJaAbriu(true);
+  }, [todasLidas]);
+
+  // Arquivos e config só mudam quando uma pasta termina; a contagem de quem está lendo muda o
+  // tempo todo e fica num memo à parte, pra não refazer a biblioteca a cada passo.
+  const base = useMemo(() => {
+    if (estadoConfig.tipo !== "pronto") return null;
     const c = estadoConfig.config;
+    const prontas = c.pastas.every((p) => lidas.has(p)) ? c.pastas : c.pastas.filter((p) => lidas.has(p));
+    const unicos = new Map<string, ResumoArquivo>();
+    for (const p of prontas) {
+      const lida = lidas.get(p);
+      if (lida?.tipo === "ok") for (const a of lida.arquivos) unicos.set(a.caminho, a);
+    }
     return {
-      tipo: "pronto",
-      config: listagem.pastas === c.pastas ? c : { ...c, pastas: listagem.pastas },
-      arquivos: listagem.arquivos,
-      pastasComErro: listagem.pastasComErro,
+      config: prontas === c.pastas ? c : { ...c, pastas: prontas },
+      arquivos: [...unicos.values()],
+      pastasComErro: prontas.filter((p) => lidas.get(p)?.tipo === "erro"),
       soLeitura: estadoConfig.soLeitura,
     };
-  }, [estadoConfig, listagem]);
+  }, [estadoConfig, lidas]);
+
+  const pendentes = useMemo(() => {
+    const faltam = (pastas ?? []).filter((c) => !lidas.has(c));
+    return faltam.length ? faltam.map((c) => ({ pasta: c, arquivos: lendo.get(c) ?? 0 })) : NENHUMA;
+  }, [pastas, lidas, lendo]);
+
+  const estado: EstadoBiblioteca = useMemo(
+    () => (base && (jaAbriu || pendentes.length === 0) ? { tipo: "pronto", ...base, lendo: pendentes } : { tipo: "carregando", lendo: pendentes }),
+    [base, pendentes, jaAbriu],
+  );
 
   const mudarPastas = useCallback(async (mudar: (c: Config) => Config) => {
     if (alterarConfig(mudar)) await gravarConfigJa();
@@ -105,9 +161,18 @@ export function useBiblioteca() {
   const adicionarPasta = useCallback(async () => {
     const p = await plataforma();
     const pasta = await p.escolherPasta();
-    if (pasta) await mudarPastas((c) => adicionarNaConfig(c, pasta));
+    if (pasta) {
+      const antes = pastasAtuais.current ?? [];
+      const mudou = alterarConfig((c) => adicionarNaConfig(c, pasta));
+      registrar(
+        `adicionarPasta: ${pasta} | ${mudou ? "entrou na config" : "NÃO mudou a config (já estava, caminho inválido ou config só leitura/carregando)"} | antes ${JSON.stringify(antes)}`,
+      );
+      if (mudou) await gravarConfigJa();
+    } else {
+      registrar("adicionarPasta: cancelado no diálogo");
+    }
     return pasta;
-  }, [mudarPastas]);
+  }, []);
 
   const removerPasta = useCallback((pasta: string) => mudarPastas((c) => removerDaConfig(c, pasta)), [mudarPastas]);
 
@@ -127,21 +192,14 @@ export function useBiblioteca() {
   );
 }
 
-async function resumir(p: Plataforma, caminho: string, modificadoEm: number): Promise<ResumoArquivo | null> {
-  try {
-    const fonte = await p.lerTexto(caminho);
-    let anotacoes: Anotacoes | null = null;
-    const caminhoNotas = caminhoDasAnotacoes(caminho);
-    if (await p.existe(caminhoNotas)) {
-      try {
-        anotacoes = lerAnotacoes(await p.lerTexto(caminhoNotas));
-      } catch {
-        // Anotações ilegíveis ou de versão mais nova: o arquivo aparece, só sem grifos.
-      }
+function resumir(a: ArquivoLido): ResumoArquivo {
+  let anotacoes: Anotacoes | null = null;
+  if (a.anotacoes !== null) {
+    try {
+      anotacoes = lerAnotacoes(a.anotacoes);
+    } catch {
+      // Anotações ilegíveis ou de versão mais nova: o arquivo aparece, só sem grifos.
     }
-    return resumirArquivo(caminho, fonte, anotacoes, modificadoEm);
-  } catch (e) {
-    console.error(`Não consegui ler ${caminho}`, e);
-    return null;
   }
+  return resumirArquivo(a.caminho, a.fonte, anotacoes, a.modificadoEm);
 }

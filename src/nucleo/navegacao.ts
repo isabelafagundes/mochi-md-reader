@@ -1,5 +1,5 @@
 import { estaNaPasta, pastaDaBiblioteca, type ContagemDeTag, type Leituras, type ResumoArquivo } from "./biblioteca";
-import { nomeDe, pastaDe } from "./caminhos";
+import { ehRaiz, juntar, nomeDe, pastaDe } from "./caminhos";
 import { estaLido, type EntradaLeitura } from "./config";
 import { normalizarTag } from "./tags";
 import type { Cor } from "./cores";
@@ -88,11 +88,11 @@ export function relativo(base: string, caminho: string): string {
 
 function partesRelativas(base: string, caminho: string): string[] {
   if (!estaNaPasta(base, caminho)) return [];
-  return caminho.slice(base === "/" ? 1 : base.length + 1).split("/").filter(Boolean);
+  return caminho.slice(ehRaiz(base) ? base.length : base.length + 1).split("/").filter(Boolean);
 }
 
 function juntarCaminho(pasta: string, nome: string): string {
-  return pasta === "/" ? `/${nome}` : `${pasta}/${nome}`;
+  return juntar(pasta, nome);
 }
 
 /**

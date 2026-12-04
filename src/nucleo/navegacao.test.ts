@@ -276,3 +276,26 @@ describe("apelidos", () => {
     expect(localDoArquivo("/notas/a.md", ["/notas"])).toBe("notas");
   });
 });
+
+describe("no Windows", () => {
+  const raiz = "C:/dev";
+  const a = arquivo("C:/dev/a.md", "A");
+  const b = arquivo("C:/dev/docs/api/b.md", "B");
+  const fora = arquivo("C:/devtools/c.md", "C");
+
+  it("monta a árvore e a trilha a partir de C:/dev", () => {
+    const [no] = montarArvore([raiz], [a, b, fora]);
+    expect(no.totalArquivos).toBe(2);
+    expect(no.filhos.map((f) => f.caminho)).toEqual(["C:/dev/docs"]);
+    expect(no.filhos[0].filhos.map((f) => f.caminho)).toEqual(["C:/dev/docs/api"]);
+    expect(trilha("C:/dev/docs/api", [raiz]).map((p) => p.caminho)).toEqual([null, "C:/dev", "C:/dev/docs", "C:/dev/docs/api"]);
+    expect(localDoArquivo(b.caminho, [raiz])).toBe("dev / docs / api");
+  });
+
+  it("aceita a unidade inteira como pasta da biblioteca", () => {
+    const [no] = montarArvore(["C:/"], [a, fora]);
+    expect(no.totalArquivos).toBe(2);
+    expect(no.filhos.map((f) => f.caminho)).toEqual(["C:/dev", "C:/devtools"]);
+    expect(relativo("C:/", "C:/dev/docs")).toBe("dev/docs");
+  });
+});

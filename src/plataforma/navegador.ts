@@ -140,15 +140,27 @@ export function criarPlataformaNavegador(): Plataforma {
     escolherArquivo: async () => `${RECEITAS}/daifuku-de-morango.md`,
     // Cada chamada devolve a próxima das três pastas de exemplo.
     escolherPasta: async () => PASTAS[proximaPasta++ % PASTAS.length],
-    async listarMarkdown(pasta) {
+    async lerPasta(pasta, aoProgredir) {
       if (!PASTAS.some((p) => p === pasta || estaNaPasta(p, pasta) || estaNaPasta(pasta, p))) {
         throw new Error(`Pasta não encontrada: ${pasta}`);
       }
       const todos = new Set([...arquivos.keys(), ...gravados()]);
+      // Com `?lento` na URL, cada pasta leva uns segundos, como uma pasta grande no Windows.
+      if (new URLSearchParams(location.search).has("lento")) {
+        for (let i = 1; i <= 20; i++) {
+          await new Promise((r) => setTimeout(r, 200));
+          aoProgredir?.(i * 37);
+        }
+      }
       return [...todos]
         .filter((c) => estaNaPasta(pasta, c) && ehMarkdown(c))
         .filter((c) => !c.slice(pasta.length + 1).split("/").slice(0, -1).some(pastaIgnorada))
-        .map((caminho) => ({ caminho, modificadoEm: modificacao.get(caminho) ?? agora }));
+        .map((caminho) => ({
+          caminho,
+          modificadoEm: modificacao.get(caminho) ?? agora,
+          fonte: lerGravado(caminho) ?? arquivos.get(caminho) ?? "",
+          anotacoes: lerGravado(caminhoDasAnotacoes(caminho)) ?? arquivos.get(caminhoDasAnotacoes(caminho)) ?? null,
+        }));
     },
     pastaDeConfig: async () => CONFIG,
     // Sem arquivo na linha de comando: o app abre na biblioteca.

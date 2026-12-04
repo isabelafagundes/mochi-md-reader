@@ -1,5 +1,5 @@
 import type { Anotacoes } from "./anotacoes";
-import { nomeDe, pastaDe } from "./caminhos";
+import { estaDentro, nomeDe, pastaDe } from "./caminhos";
 import { estaLido, type EntradaLeitura } from "./config";
 import { CORES, type Cor } from "./cores";
 import { lerFrontmatter, tagsDe } from "./frontmatter";
@@ -136,7 +136,7 @@ export function resumirArquivo(caminho: string, fonte: string, anotacoes: Anotac
 
 /** O arquivo está dentro da pasta (em qualquer nível)? */
 export function estaNaPasta(pasta: string, caminho: string): boolean {
-  return caminho.startsWith(pasta === "/" ? "/" : `${pasta}/`);
+  return estaDentro(pasta, caminho);
 }
 
 /** Todas as tags dos arquivos (documento e grifos), com quantos arquivos têm cada uma, em ordem alfabética. */

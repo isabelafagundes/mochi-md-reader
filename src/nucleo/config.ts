@@ -6,6 +6,7 @@
  * Pra acrescentar um campo: põe no tipo, em `configPadrao` e uma linha em `lerConfig` que
  * valida o valor do disco e cai no padrão quando ele não serve.
  */
+import { ehAbsoluto, normalizar } from "./caminhos";
 import { ehCor, type Cor } from "./cores";
 import { lerPreferencias, mudarPreferencias, preferenciasPadrao, type Preferencias } from "./preferencias";
 
@@ -143,7 +144,7 @@ export function registrarLeitura(
   { posicao, progresso }: { posicao: number; progresso: number },
   agora: Date,
 ): Config {
-  if (!caminho.startsWith("/")) return c;
+  if (!ehAbsoluto(caminho)) return c;
   const anterior = c.leitura[caminho];
   const entrada: EntradaLeitura = {
     posicao: fracao(posicao),
@@ -165,11 +166,12 @@ export function estaLido(entrada: EntradaLeitura | undefined): boolean {
   return (entrada?.progresso ?? 0) >= LIMITE_LIDO;
 }
 
-/** Só caminhos absolutos. Tira a barra do fim, menos da raiz. */
+/** Só caminhos absolutos, com `/`. Tira a barra do fim, menos da raiz (`/` ou `C:/`). */
 function limparPasta(pasta: string): string {
-  const aparada = pasta.trim();
-  if (!aparada.startsWith("/")) return "";
-  return aparada.replace(/\/+$/, "") || "/";
+  const aparada = normalizar(pasta.trim());
+  if (!ehAbsoluto(aparada)) return "";
+  const semBarra = aparada.replace(/\/+$/, "");
+  return semBarra === "" ? "/" : /^[A-Za-z]:$/.test(semBarra) ? `${semBarra}/` : semBarra;
 }
 
 function listaDePastas(v: unknown[]): string[] {
@@ -205,8 +207,9 @@ function mapaDeCores(bruto: Record<string, unknown>, pastas: string[]): Record<s
 /** Entradas com caminho absoluto, números e data válidos; valores fora de 0–1 voltam pra dentro. */
 function mapaDeLeitura(bruto: Record<string, unknown>): Record<string, EntradaLeitura> {
   const leitura: Record<string, EntradaLeitura> = {};
-  for (const [caminho, v] of Object.entries(bruto)) {
-    if (!caminho.startsWith("/") || !ehObjeto(v)) continue;
+  for (const [chave, v] of Object.entries(bruto)) {
+    const caminho = normalizar(chave);
+    if (!ehAbsoluto(caminho) || !ehObjeto(v)) continue;
     const { posicao, progresso, ultimaLeitura } = v;
     if (!ehNumero(posicao) || !ehNumero(progresso)) continue;
     if (typeof ultimaLeitura !== "string" || Number.isNaN(Date.parse(ultimaLeitura))) continue;

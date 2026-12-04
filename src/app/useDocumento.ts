@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { plataforma } from "../plataforma";
+import { registrar } from "../plataforma/registro";
 import { desfazer as voltarPasso, historicoVazio, refazer as avancarPasso, registrarMudanca, type Historico } from "../nucleo/historico";
 import { renderizarMarkdown, type DocumentoRenderizado } from "../nucleo/markdown";
 import {
@@ -48,6 +49,7 @@ export function useDocumento(caminho: string) {
 
   const carregar = useCallback(
     async (inicial: boolean) => {
+      const inicio = performance.now();
       const p = await plataforma();
       try {
         const fonte = await p.lerTexto(caminho);
@@ -66,7 +68,9 @@ export function useDocumento(caminho: string) {
         versao.current += 1;
         trocarHistorico(historicoVazio());
         setEstado({ tipo: "pronto", caminho, doc, anotacoes, soLeitura, versao: versao.current });
+        registrar(`documento: ${caminho} pronto em ${Math.round(performance.now() - inicio)} ms${soLeitura ? " (só leitura)" : ""}`);
       } catch (e) {
+        registrar(`documento: não abriu ${caminho} → ${e instanceof Error ? e.message : String(e)}`);
         if (inicial) setEstado({ tipo: "erro", mensagem: e instanceof Error ? e.message : String(e) });
       }
     },

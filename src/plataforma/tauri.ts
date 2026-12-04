@@ -1,101 +1,128 @@
-import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { configDir } from "@tauri-apps/api/path";
-import { exists, mkdir, readDir, readTextFile, rename, stat, watch, writeTextFile } from "@tauri-apps/plugin-fs";
+import { exists, mkdir, readTextFile, rename, watch, writeTextFile } from "@tauri-apps/plugin-fs";
 import { open } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { openPath, openUrl } from "@tauri-apps/plugin-opener";
-import type { ArquivoListado, Plataforma } from ".";
-import { ehMarkdown, juntar, nomeDe, pastaDe, pastaIgnorada } from "../nucleo/caminhos";
+import type { ArquivoLido, Plataforma } from ".";
+import { ehMarkdown, juntar, nativo, nomeDe, normalizar, pastaDe } from "../nucleo/caminhos";
 import { mudouOConteudo } from "../nucleo/vigia";
+import { medir, registrar } from "./registro";
 
+// Cada chamada ao sistema passa por `medir`: as lentas e as que falham vão pro mochi.log.
 export function criarPlataformaTauri(): Plataforma {
   return {
-    lerTexto: (caminho) => readTextFile(caminho),
-
-    async escreverTexto(caminho, texto) {
-      await mkdir(pastaDe(caminho), { recursive: true });
-      const temporario = `${caminho}.tmp`;
-      await writeTextFile(temporario, texto);
-      await rename(temporario, caminho);
+    lerTexto(caminho) {
+      // Abrir um .md é raro e é onde a demora aparece: registra começo, fim e os atributos do
+      // arquivo (pra saber se o OneDrive precisou baixar).
+      if (ehMarkdown(caminho)) void invoke("registrar_arquivo", { caminho: nativo(caminho) }).catch(() => {});
+      return medir("lerTexto", caminho, () => readTextFile(caminho), true, (t) => `${t.length} caracteres`);
     },
 
-    existe: (caminho) => exists(caminho),
+    escreverTexto: (caminho, texto) =>
+      medir("escreverTexto", caminho, async () => {
+        await mkdir(pastaDe(caminho), { recursive: true });
+        const temporario = `${caminho}.tmp`;
+        await writeTextFile(temporario, texto);
+        await rename(temporario, caminho);
+      }),
 
-    async escolherArquivo() {
-      const escolhido = await open({
-        multiple: false,
-        directory: false,
-        filters: [{ name: "Markdown", extensions: ["md", "markdown"] }],
-      });
-      return typeof escolhido === "string" ? escolhido : null;
-    },
+    existe: (caminho) => medir("existe", caminho, () => exists(caminho)),
 
-    async escolherPasta() {
-      const escolhida = await open({ multiple: false, directory: true });
-      return typeof escolhida === "string" ? escolhida : null;
-    },
+    escolherArquivo: () =>
+      medir(
+        "escolherArquivo",
+        "diálogo",
+        async () => {
+          const escolhido = await open({
+            multiple: false,
+            directory: false,
+            filters: [{ name: "Markdown", extensions: ["md", "markdown"] }],
+          });
+          return typeof escolhido === "string" ? normalizar(escolhido) : null;
+        },
+        true,
+        (c) => String(c),
+      ),
 
-    listarMarkdown: (pasta) => listar(pasta, true),
+    escolherPasta: () =>
+      medir(
+        "escolherPasta",
+        "diálogo",
+        async () => {
+          const escolhida = await open({ multiple: false, directory: true });
+          registrar(`escolherPasta: o diálogo devolveu ${JSON.stringify(escolhida)}`);
+          return typeof escolhida === "string" ? normalizar(escolhida) : null;
+        },
+        true,
+        (c) => String(c),
+      ),
 
-    async pastaDeConfig() {
-      return juntar(await configDir(), "mochi");
-    },
+    // A leitura da pasta inteira fica no Rust (src-tauri/src/pasta.rs): uma chamada só, em vez de
+    // uma por subpasta e três por arquivo. O Rust registra os detalhes da leitura.
+    lerPasta: (pasta, aoProgredir) =>
+      medir(
+        "lerPasta",
+        pasta,
+        async () => {
+          const progresso = new Channel<number>();
+          if (aoProgredir) progresso.onmessage = aoProgredir;
+          const lidos = await invoke<ArquivoLido[]>("ler_pasta", { pasta: nativo(pasta), progresso });
+          return lidos.map((a) => ({ ...a, caminho: normalizar(a.caminho) }));
+        },
+        true,
+        (lidos) => `${lidos.length} arquivos`,
+      ),
 
-    arquivoInicial: () => invoke<string | null>("arquivo_inicial"),
+    pastaDeConfig: () => medir("pastaDeConfig", "", async () => juntar(normalizar(await configDir()), "mochi")),
+
+    arquivoInicial: () =>
+      medir(
+        "arquivoInicial",
+        "",
+        async () => {
+          const caminho = await invoke<string | null>("arquivo_inicial");
+          return caminho ? normalizar(caminho) : null;
+        },
+        true,
+        (c) => String(c),
+      ),
 
     aoArrastar: (ouvir) =>
       getCurrentWebview().onDragDropEvent(({ payload }) => {
-        if (payload.type === "enter") ouvir({ tipo: "entrou", caminhos: payload.paths });
-        else if (payload.type === "drop") ouvir({ tipo: "soltou", caminhos: payload.paths });
+        if (payload.type === "drop") registrar(`arrastou e soltou: ${JSON.stringify(payload.paths)}`);
+        if (payload.type === "enter") ouvir({ tipo: "entrou", caminhos: payload.paths.map(normalizar) });
+        else if (payload.type === "drop") ouvir({ tipo: "soltou", caminhos: payload.paths.map(normalizar) });
         else if (payload.type === "leave") ouvir({ tipo: "saiu" });
       }),
 
-    async observar(caminho, aoMudar) {
+    observar(caminho, aoMudar) {
       // Observa a pasta, não o arquivo: editores salvam gravando um temporário e renomeando por
       // cima, e no Linux o vigia preso ao arquivo antigo morre no primeiro salvamento.
       const pasta = pastaDe(caminho);
       const nome = nomeDe(caminho);
-      return watch(
+      return medir(
+        "observar",
         pasta,
-        (evento) => {
-          if (!mudouOConteudo(evento.type)) return;
-          if (evento.paths.some((p) => nomeDe(p) === nome && pastaDe(p) === pasta)) aoMudar();
-        },
-        { delayMs: 300 },
+        () =>
+          watch(
+            pasta,
+            (evento) => {
+              if (!mudouOConteudo(evento.type)) return;
+              const mudados = evento.paths.map(normalizar);
+              if (mudados.some((p) => nomeDe(p) === nome && pastaDe(p) === pasta)) {
+                registrar(`observar: ${caminho} mudou no disco (${JSON.stringify(evento.type)}), recarregando`);
+                aoMudar();
+              }
+            },
+            { delayMs: 300 },
+          ),
+        true,
       );
     },
 
-    abrirLink: (url) => openUrl(url),
-    abrirCaminho: (caminho) => openPath(caminho),
+    abrirLink: (url) => medir("abrirLink", url, () => openUrl(url)),
+    abrirCaminho: (caminho) => medir("abrirCaminho", caminho, () => openPath(nativo(caminho)), true),
     urlDoArquivo: (caminho) => convertFileSrc(caminho),
   };
-}
-
-/**
- * Percorre a pasta atrás de Markdown. Subpasta que não dá pra ler é pulada; só a pasta de cima
- * propaga o erro (pra biblioteca avisar que ela sumiu). Não segue links simbólicos de pasta,
- * pra não entrar em ciclo.
- */
-async function listar(pasta: string, raiz: boolean): Promise<ArquivoListado[]> {
-  let entradas;
-  try {
-    entradas = await readDir(pasta);
-  } catch (e) {
-    if (raiz) throw e;
-    return [];
-  }
-  const partes = await Promise.all(
-    entradas.map(async (e): Promise<ArquivoListado[]> => {
-      const caminho = juntar(pasta, e.name);
-      if (e.isDirectory && !e.isSymlink) return pastaIgnorada(e.name) ? [] : listar(caminho, false);
-      if (!ehMarkdown(e.name) || e.isDirectory) return [];
-      try {
-        const info = await stat(caminho);
-        return info.isFile ? [{ caminho, modificadoEm: info.mtime?.getTime() ?? 0 }] : [];
-      } catch {
-        return [];
-      }
-    }),
-  );
-  return partes.flat();
 }

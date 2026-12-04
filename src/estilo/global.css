@@ -914,8 +914,20 @@ button.chip--ativo, button.chip--ativo:hover { color: var(--tinta); background: 
 @media (prefers-reduced-transparency: reduce) {
   .pasta__frente { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--pasta-vidro-cheio); }
 }
+/* Pasta sendo importada: as folhas entram e saem devagar enquanto a contagem sobe. */
+.pasta--importando { cursor: progress; }
+.pasta--importando .pasta__folha:not(.pasta__folha--tras) { animation: importando-folha 1.6s var(--curva) infinite alternate; }
+.pasta--importando .pasta__folha--tras { animation: importando-folha-tras 1.6s var(--curva) infinite alternate; }
+.pasta__meta--importando { display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; }
+@keyframes importando-folha { from { transform: rotate(-2deg) translateY(4px); } to { transform: rotate(-2deg) translateY(-10px); } }
+@keyframes importando-folha-tras { from { transform: rotate(3deg) translateY(2px); } to { transform: rotate(3deg) translateY(-4px); } }
+.girando { animation: girar 1s linear infinite; }
+@keyframes girar { to { transform: rotate(360deg); } }
+.linha--importando { cursor: progress; }
+.linha--importando:hover { background: transparent; }
 @media (prefers-reduced-motion: reduce) {
   .pasta__folha { transition: none; }
+  .pasta--importando .pasta__folha, .girando { animation: none; }
 }
 
 /* Tabela de arquivos: cada linha é um botão que abre o arquivo. */

@@ -1,4 +1,5 @@
 import type { Ancora } from "./ancora";
+import { juntar, nomeDe, pastaDe } from "./caminhos";
 import { ehCor, type Cor } from "./cores";
 import { normalizarTag } from "./tags";
 
@@ -62,10 +63,7 @@ export function serializarAnotacoes(a: Anotacoes): string {
 
 /** `/notas/receitas/daifuku.md` → `/notas/receitas/.mochi/daifuku.md.json` */
 export function caminhoDasAnotacoes(caminhoMd: string): string {
-  const barra = caminhoMd.lastIndexOf("/");
-  const pasta = caminhoMd.slice(0, barra);
-  const nome = caminhoMd.slice(barra + 1);
-  return `${pasta}/.mochi/${nome}.json`;
+  return juntar(juntar(pastaDe(caminhoMd), ".mochi"), `${nomeDe(caminhoMd)}.json`);
 }
 
 // Operações. Todas devolvem um objeto novo.

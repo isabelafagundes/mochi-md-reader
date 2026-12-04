@@ -76,4 +76,10 @@ describe("abas", () => {
     expect(r.get("/n/x/api/leia-me.md")).toBe("leia-me · x/api");
     expect(r.get("/n/glossario.markdown")).toBe("glossario");
   });
+
+  it("desempata abas do Windows até a unidade", () => {
+    const r = rotulosDasAbas(["C:/a/leia-me.md", "C:/leia-me.md"]);
+    expect(r.get("C:/a/leia-me.md")).toBe("leia-me · a");
+    expect(r.get("C:/leia-me.md")).toBe("leia-me");
+  });
 });

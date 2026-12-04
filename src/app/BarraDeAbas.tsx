@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { ativarAba, fecharAba, fecharADireita, fecharAEsquerda, fecharOutras, rotulosDasAbas, semAbas, type Abas } from "../nucleo/abas";
+import { nativo } from "../nucleo/caminhos";
 import { copiarTexto } from "./copiar";
 import { MenuDaAba, type MenuDaAbaAberto } from "./MenuDaAba";
 
@@ -120,7 +121,7 @@ export function BarraDeAbas({ abas, aoAlterar, aoEscolher, mostrarAtiva = true }
           aoFecharAEsquerda={() => aoAlterar((a) => fecharAEsquerda(a, menu.caminho))}
           aoFecharADireita={() => aoAlterar((a) => fecharADireita(a, menu.caminho))}
           aoFecharTodas={() => aoAlterar(() => semAbas)}
-          aoCopiarCaminho={() => void copiarTexto(menu.caminho)}
+          aoCopiarCaminho={() => void copiarTexto(nativo(menu.caminho))}
         />
       )}
     </>

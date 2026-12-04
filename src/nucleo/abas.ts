@@ -1,4 +1,4 @@
-import { nomeDe, pastaDe } from "./caminhos";
+import { ehRaiz, nomeDe, pastaDe } from "./caminhos";
 
 /**
  * Arquivos abertos em abas, como no IntelliJ. `caminhos` é a ordem na barra; `recentes` é a
@@ -85,7 +85,7 @@ export function rotulosDasAbas(caminhos: string[]): Map<string, string> {
     // Sobe uma pasta por vez até o caminho deste arquivo se diferenciar de todos os outros.
     let pastas: string[] = [];
     let pasta = pastaDe(caminho);
-    while (pasta !== "/") {
+    while (!ehRaiz(pasta)) {
       pastas = [nomeDe(pasta), ...pastas];
       const sufixo = "/" + pastas.join("/") + "/" + nomeDe(caminho);
       if (mesmoNome.every((c) => !c.endsWith(sufixo))) break;

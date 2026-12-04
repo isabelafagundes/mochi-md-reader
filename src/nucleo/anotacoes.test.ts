@@ -25,6 +25,12 @@ const grifo: Grifo = {
 describe("caminhoDasAnotacoes", () => {
   it("põe o JSON numa pasta .mochi ao lado do .md", () => {
     expect(caminhoDasAnotacoes("/home/i/notas/receitas/daifuku.md")).toBe("/home/i/notas/receitas/.mochi/daifuku.md.json");
+    expect(caminhoDasAnotacoes("/daifuku.md")).toBe("/.mochi/daifuku.md.json");
+  });
+
+  it("funciona com caminho do Windows", () => {
+    expect(caminhoDasAnotacoes("C:/OneDrive/analises/pricing.md")).toBe("C:/OneDrive/analises/.mochi/pricing.md.json");
+    expect(caminhoDasAnotacoes("C:/pricing.md")).toBe("C:/.mochi/pricing.md.json");
   });
 });
 

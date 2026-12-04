@@ -1,4 +1,5 @@
 import type { Plataforma } from "../plataforma";
+import { registrar } from "../plataforma/registro";
 import { caminhoDaConfig, ConfigMaisNova, configPadrao, lerConfig, serializarConfig, type Config } from "../nucleo/config";
 
 export type EstadoConfig =
@@ -39,10 +40,18 @@ export function criarLojaDeConfig(disco: () => Promise<Disco>, espera = ESPERA_P
       const d = await disco();
       const caminho = caminhoDaConfig(await d.pastaDeConfig());
       try {
-        if (!(await d.existe(caminho))) return definir({ tipo: "pronto", config: configPadrao(), soLeitura: false });
-        definir({ tipo: "pronto", config: lerConfig(await d.lerTexto(caminho)), soLeitura: false });
+        if (!(await d.existe(caminho))) {
+          registrar(`config: ${caminho} não existe, começando do padrão`);
+          return definir({ tipo: "pronto", config: configPadrao(), soLeitura: false });
+        }
+        const config = lerConfig(await d.lerTexto(caminho));
+        registrar(`config: ${caminho} lida, pastas ${JSON.stringify(config.pastas)}, ${Object.keys(config.leitura).length} leituras`);
+        definir({ tipo: "pronto", config, soLeitura: false });
       } catch (e) {
-        if (e instanceof ConfigMaisNova) return definir({ tipo: "pronto", config: configPadrao(), soLeitura: true });
+        if (e instanceof ConfigMaisNova) {
+          registrar(`config: versão ${e.versao} mais nova que este Mochi, abrindo só leitura`);
+          return definir({ tipo: "pronto", config: configPadrao(), soLeitura: true });
+        }
         // Config ilegível: começa do padrão. A próxima mudança regrava o arquivo.
         console.error("Configuração ilegível, usando o padrão", e);
         definir({ tipo: "pronto", config: configPadrao(), soLeitura: false });

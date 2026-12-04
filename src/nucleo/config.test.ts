@@ -58,6 +58,20 @@ describe("pastas", () => {
     expect(c.pastas).toEqual(["/notas/receitas"]);
   });
 
+  it("aceita pastas do Windows e guarda com /", () => {
+    let c = adicionarPasta(configPadrao(), "C:\\dev\\");
+    c = adicionarPasta(c, "C:/dev");
+    c = adicionarPasta(c, "D:\\");
+    expect(c.pastas).toEqual(["C:/dev", "D:/"]);
+    expect(adicionarPasta(c, "notas")).toBe(c);
+  });
+
+  it("lê a config antiga do Windows, gravada com \\", () => {
+    const c = lerConfig(JSON.stringify({ pastas: ["C:\\dev"], leitura: { "C:\\dev\\a.md": { posicao: 0.5, progresso: 0.5, ultimaLeitura: "2026-12-01T10:00:00Z" } } }));
+    expect(c.pastas).toEqual(["C:/dev"]);
+    expect(Object.keys(c.leitura)).toEqual(["C:/dev/a.md"]);
+  });
+
   it("devolve o mesmo objeto quando nada muda", () => {
     const c = adicionarPasta(configPadrao(), "/a");
     expect(adicionarPasta(c, "/a")).toBe(c);

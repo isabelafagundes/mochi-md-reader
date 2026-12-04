@@ -11,10 +11,11 @@ export interface Plataforma {
   escolherArquivo(): Promise<string | null>;
   escolherPasta(): Promise<string | null>;
   /**
-   * Todos os `.md` e `.markdown` da pasta e das subpastas, com a data de modificação em ms.
-   * Pula pastas ocultas (`.git`, `.mochi`) e `node_modules`.
+   * Todos os `.md` e `.markdown` da pasta e das subpastas, já com o texto e as anotações.
+   * Pula pastas ocultas (`.git`, `.mochi`) e `node_modules`. Falha só quando a própria pasta
+   * não dá pra ler. Enquanto lê, chama `aoProgredir` com quantos arquivos já leu.
    */
-  listarMarkdown(pasta: string): Promise<ArquivoListado[]>;
+  lerPasta(pasta: string, aoProgredir?: (lidos: number) => void): Promise<ArquivoLido[]>;
   /** Onde fica a configuração pessoal (`~/.config/mochi`), sem barra no fim. */
   pastaDeConfig(): Promise<string>;
   /** Arquivo recebido na linha de comando (duplo clique ou "Abrir com..."). */
@@ -29,9 +30,13 @@ export interface Plataforma {
   urlDoArquivo(caminho: string): string;
 }
 
-export interface ArquivoListado {
+export interface ArquivoLido {
   caminho: string;
+  /** Data de modificação em ms. */
   modificadoEm: number;
+  fonte: string;
+  /** O JSON de `.mochi/<arquivo>.json`, ou null quando o arquivo não tem anotações. */
+  anotacoes: string | null;
 }
 
 export function estaNoTauri(): boolean {
