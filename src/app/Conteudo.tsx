@@ -5,6 +5,7 @@ import { envolverIntervalo, intervaloDaRange, posicaoNoTexto, rangeDoIntervalo, 
 import { BLOCOS_DE_TEXTO, filtrarSoGrifos, fraseEm } from "../nucleo/ferramentas";
 import { ehMarkdown, resolverRelativo } from "../nucleo/caminhos";
 import type { Plataforma } from "../plataforma";
+import { copiarTexto } from "./copiar";
 
 export interface Selecao {
   intervalo: Intervalo;
@@ -70,6 +71,7 @@ export function Conteudo(props: Props) {
       if (src && !/^[a-z]+:/i.test(src)) img.src = plataforma.urlDoArquivo(resolverRelativo(caminho, src));
       img.loading = "lazy";
     }
+    for (const pre of el.querySelectorAll("pre")) envolverBlocoDeCodigo(pre);
 
     const texto = textoVisivel(el);
     const posicoes = new Map<string, PosicaoDoGrifo>();
@@ -119,6 +121,8 @@ export function Conteudo(props: Props) {
       apertouAqui.current = false;
       const selecao = lerSelecao(el);
       const alvo = e.target instanceof Element ? e.target : null;
+      // O botão de copiar código não é texto: as ferramentas não agem nele.
+      if (alvo?.closest(".codigo__copiar")) return;
       const range = selecao && recortarNaRaiz(el, document.getSelection()!.getRangeAt(0));
       const grifosTocados = range
         ? [...new Set([...el.querySelectorAll<HTMLElement>("mark[data-grifo]")].filter((m) => range.intersectsNode(m)).map((m) => m.dataset.grifo!))]
@@ -132,6 +136,12 @@ export function Conteudo(props: Props) {
 
   const aoClicar = (e: React.MouseEvent) => {
     const alvo = e.target as HTMLElement;
+
+    const copiar = alvo.closest<HTMLButtonElement>(".codigo__copiar");
+    if (copiar) {
+      void copiarCodigo(copiar);
+      return;
+    }
 
     const link = alvo.closest("a[href]");
     if (link) {
@@ -163,6 +173,48 @@ export function Conteudo(props: Props) {
       onClick={aoClicar}
     />
   );
+}
+
+const ICONE_COPIAR =
+  '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>';
+const ICONE_COPIADO =
+  '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+
+/**
+ * Põe o bloco de código numa moldura com o botão de copiar no canto. O botão fica fora do
+ * <pre>, pra não rolar junto com código largo, e não tem nó de texto (o rótulo vai no
+ * aria-label): assim não mexe nas posições que ancoram os grifos.
+ */
+function envolverBlocoDeCodigo(pre: HTMLPreElement) {
+  const doc = pre.ownerDocument;
+  const moldura = doc.createElement("div");
+  moldura.className = "codigo";
+  pre.replaceWith(moldura);
+  const botao = doc.createElement("button");
+  botao.type = "button";
+  botao.className = "codigo__copiar";
+  botao.setAttribute("aria-label", "Copiar código");
+  botao.title = "Copiar código";
+  botao.innerHTML = ICONE_COPIAR;
+  moldura.append(pre, botao);
+}
+
+/** Copia o código do bloco e troca o ícone por um ✓ por um instante. */
+async function copiarCodigo(botao: HTMLButtonElement) {
+  const pre = botao.parentElement?.querySelector("pre");
+  if (!pre) return;
+  const ok = await copiarTexto((pre.textContent ?? "").replace(/\n$/, ""));
+  if (!ok || !botao.isConnected) return;
+  botao.innerHTML = ICONE_COPIADO;
+  botao.classList.add("codigo__copiar--feito");
+  botao.setAttribute("aria-label", "Copiado");
+  botao.title = "Copiado";
+  setTimeout(() => {
+    botao.innerHTML = ICONE_COPIAR;
+    botao.classList.remove("codigo__copiar--feito");
+    botao.setAttribute("aria-label", "Copiar código");
+    botao.title = "Copiar código";
+  }, 1500);
 }
 
 /** A seleção atual, se estiver dentro do texto e tiver algo além de espaço. */

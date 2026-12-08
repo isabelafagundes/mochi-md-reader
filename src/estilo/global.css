@@ -455,6 +455,17 @@ button { font: inherit; color: inherit; }
 .leitura code { font-family: var(--mono); font-size: 0.85em; background: var(--elevado); border-radius: 4px; padding: 1px 4px; }
 .leitura pre { background: var(--elevado); border-radius: var(--raio-controle); padding: 12px 16px; overflow-x: auto; line-height: 1.6; }
 .leitura pre code { background: none; padding: 0; font-size: 13.5px; }
+/* Bloco de código com o botão de copiar no canto: aparece com o mouse em cima ou com o foco. */
+.leitura .codigo { position: relative; margin: 0 0 1.05em; }
+.leitura .codigo pre { margin: 0; }
+.codigo__copiar {
+  position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; display: grid; place-items: center;
+  border: 0; border-radius: 6px; background: var(--elevado); color: var(--tinta-2); cursor: pointer; user-select: none;
+  opacity: 0; transition: opacity var(--rapido) var(--curva), background-color var(--rapido) var(--curva);
+}
+.codigo:hover .codigo__copiar, .codigo__copiar:focus-visible, .codigo__copiar--feito { opacity: 1; }
+.codigo__copiar:hover { background: var(--linha); color: var(--tinta); }
+.codigo__copiar--feito { color: var(--tinta); }
 .hljs-comment, .hljs-quote { color: var(--tinta-3); }
 .hljs-keyword, .hljs-selector-tag, .hljs-built_in { color: var(--hljs-palavra); }
 .hljs-string, .hljs-attr { color: var(--hljs-texto); }
